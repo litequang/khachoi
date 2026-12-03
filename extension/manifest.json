@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Khách Ơi – Quick Task",
+  "version": "1.0.0",
+  "description": "Tạo và xem task Khách Ơi từ hội thoại Sapo.",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://tui-giay-banh-mi-ha-noi.mysapo.net/*",
+    "https://in-dongduong.mysapogo.com/*",
+    "https://identitytoolkit.googleapis.com/*",
+    "https://securetoken.googleapis.com/*",
+    "https://firestore.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icon-128.png"
+  },
+  "icons": {
+    "128": "icon-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://tui-giay-banh-mi-ha-noi.mysapo.net/admin/apps/*",
+        "https://in-dongduong.mysapogo.com/admin/apps/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

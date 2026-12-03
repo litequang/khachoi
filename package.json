@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "build:extension": "node extension/build.mjs",
+    "test:extension": "node --test extension/conversation.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

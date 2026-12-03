@@ -44,3 +44,6 @@ firebase deploy --only firestore:indexes
 ```
 
 🎉 **Hoàn tất!** Giờ đây bạn có thể truy cập tên miền Firebase Hosting của bạn, đăng nhập bằng `admin` và bắt đầu sử dụng, hoặc tạo thêm các tài khoản SALE, DESIGNER trực tiếp từ giao diện Quản trị viên của ứng dụng. Mọi thứ hoạt động độc lập không cần máy chủ riêng!
+
+## Khách Ơi Quick Task (Chrome / Edge)
+Xem [hướng dẫn build, cài và kiểm thử extension](extension/README.md).

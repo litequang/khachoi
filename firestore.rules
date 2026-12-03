@@ -50,7 +50,21 @@ service cloud.firestore {
       allow read: if isSignedIn() && isUserActive();
 
       // Create
-      allow create: if isSignedIn() && isUserActive();
+      allow create: if isSignedIn() && isUserActive() && (
+        // Admin restore may retain historical creator/status.
+        getUserRole() == 'ADMIN' ||
+        (getUserRole() in ['SALE','DESIGNER']
+          && (!('creationOrigin' in incoming()) || incoming().creationOrigin == 'WEB' ||
+              (incoming().creationOrigin == 'EXTENSION' && getUserRole() == 'SALE'))
+          && incoming().createdByUid == request.auth.uid
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().name is string && incoming().name.size() > 0
+          && incoming().url is string && incoming().url.size() > 0
+          && incoming().status == 'DESIGNING'
+          && incoming().linkClickCount == 0
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time)
+      );
 
       // Update
       allow update: if isSignedIn() && isUserActive() && (

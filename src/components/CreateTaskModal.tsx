@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../lib/auth';
+import { makeTask } from '../lib/conversation.mjs';
 
 export const CreateTaskModal = ({ onClose }: { onClose: () => void }) => {
   const { user } = useAuth();
@@ -13,29 +14,9 @@ export const CreateTaskModal = ({ onClose }: { onClose: () => void }) => {
     e.preventDefault();
     if (!name.trim() || !url.trim() || loading) return;
 
-    let finalUrl = url.trim();
-    if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://')) {
-      finalUrl = 'https://' + finalUrl;
-    }
-
     setLoading(true);
     try {
-      await addDoc(collection(db, 'tasks'), {
-        name: name.trim(),
-        url: finalUrl,
-        status: 'DESIGNING',
-        linkClickCount: 0,
-        sapoOrderCode: null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        designCompletedAt: null,
-        sapoOrderedAt: null,
-        noOrderAt: null,
-        createdByUid: user?.uid,
-        createdByName: user?.displayName,
-        updatedByUid: user?.uid,
-        updatedByName: user?.displayName
-      });
+      await addDoc(collection(db, 'tasks'), makeTask(name, url, user, serverTimestamp()));
       onClose();
     } catch (error) {
       console.error('Lỗi tạo task:', error);

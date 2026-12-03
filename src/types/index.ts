@@ -15,6 +15,11 @@ export interface Task {
   id: string;
   name: string;
   url: string;
+  source?: 'SAPO';
+  tenant?: string;
+  conversationId?: string;
+  conversationKey?: string;
+  creationOrigin?: 'WEB' | 'EXTENSION';
   status: TaskStatus;
   linkClickCount: number;
   sapoOrderCode: string | null;

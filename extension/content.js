@@ -1,0 +1,74 @@
+import { parseConversation } from '../src/lib/conversation.mjs';
+import { defaults,send,renderRows,openCount,css } from './ui.js';
+const host=document.createElement('div');
+host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:2147483646;display:none';
+const root=host.attachShadow({mode:'closed'});
+const style=document.createElement('style');style.textContent=css;
+const wrap=document.createElement('div');
+wrap.innerHTML='<button class="floating" id="toggle" title="Bấm để tạo task; kéo để di chuyển">＋ Tạo task <span id="count" class="count" hidden></span></button><section class="panel" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form><div id="msg" role="status" class="muted"></div><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div></section>';
+root.append(style,wrap);document.documentElement.append(host);
+const $=id=>root.getElementById(id);
+let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='';
+function place() {
+  if(settings.position) {
+    const x=Math.min(Math.max(8,settings.position.x),Math.max(8,innerWidth-155));
+    const y=Math.min(Math.max(8,settings.position.y),Math.max(8,innerHeight-48));
+    host.style.left=x+'px';host.style.top=y+'px';host.style.right='auto';host.style.bottom='auto';
+  } else {host.style.left='auto';host.style.top='auto';host.style.right='18px';host.style.bottom='90px';}
+  const r=host.getBoundingClientRect();
+  $('panel').style.right=r.right<350?'auto':'0';$('panel').style.left=r.right<350?'0':'auto';
+  const below=r.top<Math.min(440,innerHeight/2);
+  $('panel').style.bottom=below?'auto':'100%';$('panel').style.top=below?'100%':'auto';
+  $('panel').style.maxHeight=Math.max(120,below?innerHeight-r.bottom-16:r.top-16)+'px';
+  $('panel').style.overflow='auto';
+}
+function message(value,error=false){$('msg').textContent=value;$('msg').className=error?'error':'notice';}
+function clear() {current=null;duplicateName='';$('name').value='';$('panel').hidden=true;$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
+function apply(data) {
+  current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
+  $('login').hidden=!!data.user;$('form').hidden=!data.user;$('actions').hidden=!data.user;
+  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);
+  if(data.user) renderRows($('rows'),data.rows);else $('rows').replaceChildren();
+}
+async function load(force=false) {
+  const captured=epoch;
+  try {const data=await send({type:'CONTEXT',refresh:force});if(captured!==epoch || data.conversation?.conversationKey!==key)return;apply(data);}
+  catch(e){if(captured===epoch){$('count').hidden=true;$('form').hidden=true;$('login').hidden=false;message(e.message,true);}}
+}
+function check() {
+  if(!host.isConnected) document.documentElement.append(host);
+  if(url!==location.href) {
+    url=location.href;const c=parseConversation(url);const next=c?.conversationKey||'';
+    if(key!==next){key=next;epoch++;clear();if(key&&settings.floating){host.style.display='block';place();void load();}}
+  }
+  host.style.display=key&&settings.floating?'block':'none';
+}
+chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key)void load();});
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();if(key)void load();}});
+setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',place);
+window.addEventListener('focus',()=>{check();if(key&&settings.floating)void load();});
+setInterval(()=>{if(key&&settings.floating&&document.visibilityState==='visible')void load();},120000);
+$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!key)return;$('panel').hidden=!$('panel').hidden;if(!$('panel').hidden){place();void load();$('name').focus();}};
+$('close').onclick=()=>{$('panel').hidden=true;};
+$('login').onclick=()=>send({type:'OPEN_LOGIN'}).catch(e=>message(e.message,true));
+$('refresh').onclick=()=>load(true);
+$('name').oninput=()=>{duplicateName='';message('');};
+$('form').onsubmit=async e=>{
+  e.preventDefault();check();if(busy||!current?.user||!key)return;
+  const name=$('name').value.trim(),captured=epoch,oldKey=key;
+  if(!name)return;busy=true;$('submit').disabled=true;
+  try {
+    const data=await send({type:'CREATE',key:oldKey,name,confirmDuplicate:duplicateName===name});
+    if(captured!==epoch)return;
+    if(data.duplicate){duplicateName=name;message('Đã có task trùng tên đang xử lý. Bấm Tạo task lần nữa nếu vẫn muốn tạo.',true);return;}
+    if(!data.created)throw new Error('Chưa tạo được task. Kiểm tra đăng nhập.');
+    apply({...current,rows:data.rows});$('name').value='';duplicateName='';message('Đã tạo task!');
+    if(settings.autoClose)$('panel').hidden=true;
+  }catch(e){if(captured===epoch)message(e.message,true);}
+  finally{busy=false;$('submit').disabled=false;}
+};
+$('toggle').onpointerdown=e=>{if(e.button!==0)return;const r=host.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};$('toggle').setPointerCapture(e.pointerId);};
+$('toggle').onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>6)drag.moved=true;if(drag.moved){settings.position={x:drag.left+dx,y:drag.top+dy};place();}};
+$('toggle').onpointerup=()=>{if(drag?.moved){skipClick=true;void chrome.storage.local.set({settings});setTimeout(()=>{skipClick=false;},200);}drag=null;};
+$('toggle').onpointercancel=()=>{drag=null;};
+check();
