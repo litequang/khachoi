@@ -31,3 +31,5 @@ Hai shop hiện được cấp quyền: tui-giay-banh-mi-ha-noi.mysapo.net và i
 - Không triển khai production hoặc ghi task vào Firestore thật khi chưa có tài khoản test và người dùng duyệt.
 
 Lưu ý: web Login hiện có logic ghi role/active sau đăng nhập, có thể xung đột rules với SALE. Extension không sử dụng logic đó; cần kiểm tra/sửa riêng nếu test web phát hiện lỗi.
+
+Kiểm thử logic trên Node 22: 7/7 PASS với mã nguồn và test có blob SHA khớp GitHub. Chưa cài dependencies/build toàn dự án, chưa kiểm thử emulator hay trình duyệt thật.

@@ -819,9 +819,6 @@ export const Dashboard = () => {
                     <span className="text-slate-300 font-medium">Lượt Đọc (Reads)</span>
                     <span className="text-emerald-400 font-bold">50.000 / ngày</span>
                   </div>
-                  <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-emerald-400 h-full w-[2%] rounded-full"></div>
-                  </div>
                   <span className="text-[10px] text-slate-400">Realtime đọc các tài liệu trả về và các thay đổi; không phải 1 lượt/tab</span>
                 </div>
 
@@ -830,9 +827,6 @@ export const Dashboard = () => {
                     <span className="text-slate-300 font-medium">Lượt Ghi (Writes)</span>
                     <span className="text-blue-400 font-bold">20.000 / ngày</span>
                   </div>
-                  <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-blue-400 h-full w-[1%] rounded-full"></div>
-                  </div>
                   <span className="text-[10px] text-slate-400">Tạo task mới hoặc đổi trạng thái tính 1 lượt</span>
                 </div>
 
@@ -840,9 +834,6 @@ export const Dashboard = () => {
                   <div className="flex justify-between items-center text-[11px]">
                     <span className="text-slate-300 font-medium">Dung lượng Database</span>
                     <span className="text-yellow-400 font-bold">1 GiB</span>
-                  </div>
-                  <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-yellow-400 h-full w-[1%] rounded-full"></div>
                   </div>
                   <span className="text-[10px] text-slate-400">Dung lượng thực tế xem tại Firebase Console</span>
                 </div>

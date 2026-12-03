@@ -8,7 +8,7 @@ const wrap=document.createElement('div');
 wrap.innerHTML='<button class="floating" id="toggle" title="Bấm để tạo task; kéo để di chuyển">＋ Tạo task <span id="count" class="count" hidden></span></button><section class="panel" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form><div id="msg" role="status" class="muted"></div><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
-let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false;
+let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,badgeExpiry=0;
 function place() {
   if(settings.position) {
     const x=Math.min(Math.max(8,settings.position.x),Math.max(8,innerWidth-155));
@@ -23,11 +23,11 @@ function place() {
   $('panel').style.overflow='auto';
 }
 function message(value,error=false){$('msg').textContent=value;$('msg').className=error?'error':'notice';}
-function clear() {historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';$('panel').hidden=true;$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
+function clear() {badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';$('panel').hidden=true;$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
   $('login').hidden=!!data.user;$('form').hidden=!data.user;$('actions').hidden=!data.user;
-  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
+  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';badgeExpiry=Date.now()+60000;
   $('history').hidden=!data.user||(historyLoaded&&!historyCursor);$('history').textContent=historyLoaded?'Xem thêm 20 task':'Lịch sử (20 task)';
   if(data.user) renderRows($('rows'),[...data.rows,...historyRows]);else $('rows').replaceChildren();
 }
@@ -39,7 +39,7 @@ async function load(force=false) {
 async function badge() {
   const captured=epoch;
   if(!settings.count)return;
-  try{const d=await send({type:'BADGE'});if(captured!==epoch||d.conversation?.conversationKey!==key)return;$('count').hidden=d.count===null;$('count').textContent=d.count??'';}catch{}
+  try{const d=await send({type:'BADGE'});if(captured!==epoch||d.conversation?.conversationKey!==key)return;$('count').hidden=d.count===null;$('count').textContent=d.count??'';badgeExpiry=d.expiresAt||0;}catch{}
 }
 $('history').onclick=async()=>{
   if(historyBusy||!current?.user)return;
@@ -48,6 +48,7 @@ $('history').onclick=async()=>{
   catch(e){if(captured===epoch)message(e.message,true);}finally{historyBusy=false;$('history').disabled=false;}
 };
 function check() {
+  if(badgeExpiry&&Date.now()>=badgeExpiry&&$('panel').hidden){$('count').hidden=true;badgeExpiry=0;}
   if(!host.isConnected) document.documentElement.append(host);
   if(url!==location.href) {
     url=location.href;const c=parseConversation(url);const next=c?.conversationKey||'';

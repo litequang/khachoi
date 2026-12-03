@@ -71,7 +71,7 @@ async function activeTasks(uid,c,force=false) {
   const promise=getDocs(query(collection(db,'tasks'),where('conversationKey','==',c.conversationKey),where('status','in',['DESIGNING','WAITING_DEPOSIT']))).then(async snap=>{
     if(epoch!==generation||auth.currentUser?.uid!==uid)throw new Error('Phiên đã thay đổi.');
     const rows=compact(snap.docs.map(d=>({...d.data(),id:d.id})),c);
-    await saveCache(uid,c.conversationKey,rows);return rows;
+    try{await saveCache(uid,c.conversationKey,rows);}catch{}return rows;
   }).finally(()=>{if(inflight.get(id)===promise)inflight.delete(id);});
   inflight.set(id,promise);return promise;
 }
@@ -124,7 +124,7 @@ async function handle(m,sender) {
     await auth.authStateReady();
     const uid=auth.currentUser?.uid;
     const entry=uid&&ctx.conversation?await cached(uid,ctx.conversation.conversationKey):null;
-    return {conversation:ctx.conversation,count:entry?entry.rows.length:null};
+    return {conversation:ctx.conversation,count:entry?entry.rows.length:null,expiresAt:entry?entry.time+TTL:null};
   }
   const user=await profile(m.type==='CREATE');
   const info=user?{name:user.displayName,role:user.role}:null;
