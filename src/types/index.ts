@@ -19,6 +19,7 @@ export interface Task {
   tenant?: string;
   conversationId?: string;
   conversationKey?: string;
+  conversationSortMs?: number;
   creationOrigin?: 'WEB' | 'EXTENSION';
   status: TaskStatus;
   linkClickCount: number;

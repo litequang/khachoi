@@ -44,6 +44,11 @@ service cloud.firestore {
       allow create, update, delete: if isSignedIn() && isUserActive() && getUserRole() == 'ADMIN';
     }
 
+    match /system/conversationIndexV1 {
+      allow get: if isSignedIn() && isUserActive();
+      allow create, update: if isSignedIn() && isUserActive() && getUserRole() == 'ADMIN';
+    }
+
     // Tasks Collection
     match /tasks/{taskId} {
       // Any active user can read

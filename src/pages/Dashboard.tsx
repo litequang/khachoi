@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, increment } from 'firebase/firestore';
+import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, increment, where, getCountFromServer, getAggregateFromServer, sum } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../lib/auth';
 import { Task } from '../types';
@@ -38,7 +38,15 @@ import {
 
 export const Dashboard = () => {
   const { user } = useAuth();
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [openTasks, setOpenTasks] = useState<Task[]>([]);
+  const [closedTasks, setClosedTasks] = useState<Task[]>([]);
+  const [closedLoading,setClosedLoading]=useState(false);
+  const [closedError,setClosedError]=useState('');
+  const [openError,setOpenError]=useState('');
+  const [totals,setTotals]=useState<{sapo:number;noOrder:number;clicks:number}|null>(null);
+  const [totalsError,setTotalsError]=useState('');
+  const [totalsBusy,setTotalsBusy]=useState(false);
+  const tasks=useMemo(()=>[...openTasks,...closedTasks],[openTasks,closedTasks]);
   const [loading, setLoading] = useState(true);
   const [sapoModalOpen, setSapoModalOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -58,19 +66,40 @@ export const Dashboard = () => {
   const [showFirebaseUsage, setShowFirebaseUsage] = useState(false);
 
   useEffect(() => {
-    const q = query(collection(db, 'tasks'));
+    const q = query(collection(db, 'tasks'),where('status','in',['DESIGNING','WAITING_DEPOSIT']));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const tasksData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Task));
-      setTasks(tasksData);
+      setOpenTasks(tasksData);
+      setOpenError('');
       setLoading(false);
     }, (error) => {
       console.error("Lỗi lấy danh sách task:", error);
+      setOpenError("Không tải được task đang xử lý.");
       setLoading(false);
     });
 
     return () => unsubscribe();
   }, []);
 
+  // Terminal tasks are loaded only while their tab is open. Preserve existing full-text
+  // client search, pagination and timestamp fallback semantics.
+  useEffect(()=>{
+    setClosedTasks([]);setClosedError('');
+    if(activeTab!=='SAPO_ORDERED'&&activeTab!=='NO_ORDER'){setClosedLoading(false);return;}
+    setClosedLoading(true);
+    return onSnapshot(query(collection(db,'tasks'),where('status','==',activeTab)),snap=>{
+      setClosedTasks(snap.docs.map(d=>({id:d.id,...d.data()} as Task)));setClosedLoading(false);setClosedError('');
+    },()=>{setClosedLoading(false);setClosedError('Không tải được lịch sử. Chuyển tab để thử lại.');});
+  },[activeTab]);
+  async function refreshTotals(){
+    setTotalsBusy(true);setTotalsError('');
+    try{
+      const ref=collection(db,'tasks');
+      const [sapo,noOrder,clicks]=await Promise.all([getCountFromServer(query(ref,where('status','==','SAPO_ORDERED'))),getCountFromServer(query(ref,where('status','==','NO_ORDER'))),getAggregateFromServer(ref,{clicks:sum('linkClickCount')})]);
+      setTotals({sapo:sapo.data().count,noOrder:noOrder.data().count,clicks:clicks.data().clicks||0});
+    }catch{setTotalsError('Không tải được thống kê tổng hợp.');}finally{setTotalsBusy(false);}
+  }
+  useEffect(()=>{void refreshTotals();},[]);
   // Reset pagination when changing tab or search
   useEffect(() => {
     setCurrentPage(1);
@@ -153,7 +182,10 @@ export const Dashboard = () => {
     return filteredNoOrderTasks.slice(start, start + pageSize);
   }, [filteredNoOrderTasks, currentPage, pageSize]);
 
-  const totalClicks = tasks.reduce((sum, task) => sum + (task.linkClickCount || 0), 0);
+  const sapoCount=activeTab==='SAPO_ORDERED'&&!closedLoading&&!closedError?allSapoTasks.length:totals?.sapo;
+  const noOrderCount=activeTab==='NO_ORDER'&&!closedLoading&&!closedError?allNoOrderTasks.length:totals?.noOrder;
+  const totalCount=sapoCount!==undefined&&noOrderCount!==undefined?designingTasksCount+waitingTasks.length+sapoCount+noOrderCount:undefined;
+  const totalClicks=totals?.clicks;
 
   const handleOpenLink = async (task: Task) => {
     let finalUrl = task.url;
@@ -550,13 +582,13 @@ export const Dashboard = () => {
               onClick={() => setActiveTab('SAPO_ORDERED')}
               className={`px-4 sm:px-5 py-2.5 rounded-lg text-sm transition-all whitespace-nowrap ${activeTab === 'SAPO_ORDERED' ? 'font-bold bg-white text-blue-600 shadow-sm border border-slate-200' : 'font-semibold text-slate-600 hover:bg-white/40'}`}
             >
-              Đã lên đơn Sapo ({allSapoTasks.length})
+              Đã lên đơn Sapo ({sapoCount ?? '—'})
             </button>
             <button 
               onClick={() => setActiveTab('NO_ORDER')}
               className={`px-4 sm:px-5 py-2.5 rounded-lg text-sm transition-all whitespace-nowrap ${activeTab === 'NO_ORDER' ? 'font-bold bg-white text-blue-600 shadow-sm border border-slate-200' : 'font-semibold text-slate-600 hover:bg-white/40'}`}
             >
-              Đuổi khách ({allNoOrderTasks.length})
+              Đuổi khách ({noOrderCount ?? '—'})
             </button>
           </div>
           
@@ -599,6 +631,9 @@ export const Dashboard = () => {
           </div>
         </div>
 
+        {openError&&<p role="alert" className="text-red-600 text-sm">{openError}</p>}
+        {closedLoading&&<p role="status" className="text-slate-500 text-sm">Đang tải lịch sử…</p>}
+        {closedError&&<p role="alert" className="text-red-600 text-sm">{closedError}</p>}
         {/* Toolbar filter & search for SAPO_ORDERED & NO_ORDER tabs */}
         {activeTab === 'SAPO_ORDERED' && renderFilterAndPagination(filteredSapoTasks.length)}
         {activeTab === 'NO_ORDER' && renderFilterAndPagination(filteredNoOrderTasks.length)}
@@ -636,14 +671,14 @@ export const Dashboard = () => {
           {activeTab === 'WAITING_DEPOSIT' && (
             waitingTasks.length > 0 ? waitingTasks.map((t, i) => renderTaskCard(t, i)) : <EmptyState message="Chưa có công việc trong mục Đợi cọc." />
           )}
-          {activeTab === 'SAPO_ORDERED' && (
+          {activeTab === 'SAPO_ORDERED' && !closedLoading && !closedError && (
             paginatedSapoTasks.length > 0 ? (
               paginatedSapoTasks.map((t, i) => renderTaskCard(t, i))
             ) : (
               <EmptyState message={searchTerm ? "Không tìm thấy công việc nào khớp với từ khóa tìm kiếm." : "Chưa có công việc trong mục Đã lên đơn Sapo."} />
             )
           )}
-          {activeTab === 'NO_ORDER' && (
+          {activeTab === 'NO_ORDER' && !closedLoading && !closedError && (
             paginatedNoOrderTasks.length > 0 ? (
               paginatedNoOrderTasks.map((t, i) => renderTaskCard(t, i))
             ) : (
@@ -658,17 +693,17 @@ export const Dashboard = () => {
         <div className="bg-white/60 border border-white/40 backdrop-blur-md p-6 rounded-3xl shadow-xl shadow-slate-200/50 flex flex-col gap-6">
           <div className="flex flex-col gap-1 border-b border-slate-200/50 pb-4">
             <h2 className="text-sm font-bold text-slate-800 uppercase tracking-widest">Tổng quan hệ thống</h2>
-            <p className="text-[10px] text-slate-400 font-medium uppercase">Thống kê toàn thời gian</p>
+            <p className="text-[10px] text-slate-400 font-medium uppercase">Toàn thời gian · Số lịch sử theo lần làm mới</p><button disabled={totalsBusy} onClick={()=>void refreshTotals()} className="text-xs text-blue-600 text-left">{totalsBusy?"Đang cập nhật…":"Làm mới thống kê"}</button>{totalsError&&<p className="text-xs text-red-600">{totalsError}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-blue-500/10 p-4 rounded-2xl flex flex-col">
               <span className="text-[10px] font-bold text-blue-600 uppercase tracking-tight">Tổng Task</span>
-              <span className="text-2xl font-black text-blue-700">{tasks.length}</span>
+              <span className="text-2xl font-black text-blue-700">{totalCount ?? '—'}</span>
             </div>
             <div className="bg-emerald-500/10 p-4 rounded-2xl flex flex-col">
               <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-tight">Tổng Click</span>
-              <span className="text-2xl font-black text-emerald-700">{totalClicks}</span>
+              <span className="text-2xl font-black text-emerald-700">{totalClicks ?? '—'}</span>
             </div>
           </div>
 
@@ -692,14 +727,14 @@ export const Dashboard = () => {
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                 Đã lên Sapo (Mới → Cũ)
               </span>
-              <span className="bg-slate-200/50 px-2 py-0.5 rounded-full font-bold text-slate-700">{allSapoTasks.length}</span>
+              <span className="bg-slate-200/50 px-2 py-0.5 rounded-full font-bold text-slate-700">{sapoCount ?? '—'}</span>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-500 font-semibold flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-red-500"></span>
                 Đuổi khách (Mới → Cũ)
               </span>
-              <span className="bg-slate-200/50 px-2 py-0.5 rounded-full font-bold text-slate-700">{allNoOrderTasks.length}</span>
+              <span className="bg-slate-200/50 px-2 py-0.5 rounded-full font-bold text-slate-700">{noOrderCount ?? '—'}</span>
             </div>
           </div>
 
@@ -707,17 +742,17 @@ export const Dashboard = () => {
             <div className="relative h-3 w-full bg-slate-200 rounded-full overflow-hidden">
               <div 
                 className="absolute h-full bg-emerald-500 left-0 top-0 transition-all duration-500" 
-                style={{ width: `${tasks.length > 0 ? (allSapoTasks.length / tasks.length) * 100 : 0}%` }}
+                style={{ width: `${totalCount && sapoCount !== undefined ? (sapoCount / totalCount) * 100 : 0}%` }}
               ></div>
             </div>
             <div className="flex justify-between items-end">
               <div className="flex flex-col">
                 <span className="text-[10px] font-bold text-slate-400 uppercase">Hoàn tất</span>
-                <span className="text-lg font-black text-emerald-600">{tasks.length > 0 ? ((allSapoTasks.length / tasks.length) * 100).toFixed(1) : 0}%</span>
+                <span className="text-lg font-black text-emerald-600">{totalCount && sapoCount !== undefined ? ((sapoCount / totalCount) * 100).toFixed(1) : '—'}%</span>
               </div>
               <div className="flex flex-col items-end">
                 <span className="text-[10px] font-bold text-slate-400 uppercase">Đuổi khách</span>
-                <span className="text-lg font-black text-rose-500">{tasks.length > 0 ? ((allNoOrderTasks.length / tasks.length) * 100).toFixed(1) : 0}%</span>
+                <span className="text-lg font-black text-rose-500">{totalCount && noOrderCount !== undefined ? ((noOrderCount / totalCount) * 100).toFixed(1) : '—'}%</span>
               </div>
             </div>
 
@@ -773,7 +808,7 @@ export const Dashboard = () => {
               <div className="flex items-center justify-between text-slate-300 font-bold border-b border-slate-800 pb-2">
                 <span>Hạn mức Free hàng ngày</span>
                 <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/20 font-bold">
-                  Đang dùng: Rất thấp (&lt;1%)
+                  Xem usage trên Firebase Console
                 </span>
               </div>
 
@@ -787,7 +822,7 @@ export const Dashboard = () => {
                   <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
                     <div className="bg-emerald-400 h-full w-[2%] rounded-full"></div>
                   </div>
-                  <span className="text-[10px] text-slate-400">Dùng Realtime Listener nên chỉ tốn 1 lượt khi mở tab</span>
+                  <span className="text-[10px] text-slate-400">Realtime đọc các tài liệu trả về và các thay đổi; không phải 1 lượt/tab</span>
                 </div>
 
                 <div className="bg-slate-800/50 p-2.5 rounded-xl border border-slate-700/40 flex flex-col gap-1">
@@ -804,17 +839,17 @@ export const Dashboard = () => {
                 <div className="bg-slate-800/50 p-2.5 rounded-xl border border-slate-700/40 flex flex-col gap-1">
                   <div className="flex justify-between items-center text-[11px]">
                     <span className="text-slate-300 font-medium">Dung lượng Database</span>
-                    <span className="text-yellow-400 font-bold">1 GB (~500.000 task)</span>
+                    <span className="text-yellow-400 font-bold">1 GiB</span>
                   </div>
                   <div className="w-full bg-slate-700/60 h-1.5 rounded-full overflow-hidden">
                     <div className="bg-yellow-400 h-full w-[1%] rounded-full"></div>
                   </div>
-                  <span className="text-[10px] text-slate-400">Hiện tại chứa ~{tasks.length} task (&lt;1 MB)</span>
+                  <span className="text-[10px] text-slate-400">Dung lượng thực tế xem tại Firebase Console</span>
                 </div>
 
                 <div className="bg-slate-800/50 p-2.5 rounded-xl border border-slate-700/40 flex justify-between items-center text-[11px]">
                   <span className="text-slate-300 font-medium">Kết nối cùng lúc</span>
-                  <span className="text-purple-300 font-bold">100 người online</span>
+                  <span className="text-purple-300 font-bold">Theo giới hạn dự án</span>
                 </div>
               </div>
 
@@ -826,10 +861,10 @@ export const Dashboard = () => {
                 </div>
 
                 <p className="text-slate-300 leading-relaxed text-[11px]">
-                  Bạn chỉ cần nâng cấp trả phí khi công ty có <span className="font-bold text-white">&gt; 100 nhân viên</span> mở app cùng lúc hoặc xử lý <span className="font-bold text-white">&gt; 20.000 task</span> mỗi ngày.
+                  Theo dõi lượt đọc, ghi, dung lượng và lưu lượng thực tế tại Firebase Console.
                 </p>
                 <p className="text-emerald-400 font-semibold text-[10px]">
-                  ✓ Hiện tại ứng dụng chạy trọn đời hoàn toàn miễn phí (0đ).
+                  Gói miễn phí có hạn mức; không đảm bảo luôn miễn phí.
                 </p>
               </div>
             </div>

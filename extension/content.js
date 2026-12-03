@@ -5,10 +5,10 @@ host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:21
 const root=host.attachShadow({mode:'closed'});
 const style=document.createElement('style');style.textContent=css;
 const wrap=document.createElement('div');
-wrap.innerHTML='<button class="floating" id="toggle" title="Bấm để tạo task; kéo để di chuyển">＋ Tạo task <span id="count" class="count" hidden></span></button><section class="panel" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form><div id="msg" role="status" class="muted"></div><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div></section>';
+wrap.innerHTML='<button class="floating" id="toggle" title="Bấm để tạo task; kéo để di chuyển">＋ Tạo task <span id="count" class="count" hidden></span></button><section class="panel" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form><div id="msg" role="status" class="muted"></div><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
-let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='';
+let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false;
 function place() {
   if(settings.position) {
     const x=Math.min(Math.max(8,settings.position.x),Math.max(8,innerWidth-155));
@@ -23,35 +23,46 @@ function place() {
   $('panel').style.overflow='auto';
 }
 function message(value,error=false){$('msg').textContent=value;$('msg').className=error?'error':'notice';}
-function clear() {current=null;duplicateName='';$('name').value='';$('panel').hidden=true;$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
+function clear() {historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';$('panel').hidden=true;$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
   $('login').hidden=!!data.user;$('form').hidden=!data.user;$('actions').hidden=!data.user;
-  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);
-  if(data.user) renderRows($('rows'),data.rows);else $('rows').replaceChildren();
+  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
+  $('history').hidden=!data.user||(historyLoaded&&!historyCursor);$('history').textContent=historyLoaded?'Xem thêm 20 task':'Lịch sử (20 task)';
+  if(data.user) renderRows($('rows'),[...data.rows,...historyRows]);else $('rows').replaceChildren();
 }
 async function load(force=false) {
   const captured=epoch;
   try {const data=await send({type:'CONTEXT',refresh:force});if(captured!==epoch || data.conversation?.conversationKey!==key)return;apply(data);}
-  catch(e){if(captured===epoch){$('count').hidden=true;$('form').hidden=true;$('login').hidden=false;message(e.message,true);}}
+  catch(e){if(captured===epoch){$('count').hidden=true;$('form').hidden=true;$('login').hidden=false;$('history').hidden=true;$('rows').replaceChildren();current=null;message(e.message,true);}}
 }
+async function badge() {
+  const captured=epoch;
+  if(!settings.count)return;
+  try{const d=await send({type:'BADGE'});if(captured!==epoch||d.conversation?.conversationKey!==key)return;$('count').hidden=d.count===null;$('count').textContent=d.count??'';}catch{}
+}
+$('history').onclick=async()=>{
+  if(historyBusy||!current?.user)return;
+  const captured=epoch;historyBusy=true;$('history').disabled=true;
+  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});if(captured!==epoch)return;historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');}
+  catch(e){if(captured===epoch)message(e.message,true);}finally{historyBusy=false;$('history').disabled=false;}
+};
 function check() {
   if(!host.isConnected) document.documentElement.append(host);
   if(url!==location.href) {
     url=location.href;const c=parseConversation(url);const next=c?.conversationKey||'';
-    if(key!==next){key=next;epoch++;clear();if(key&&settings.floating){host.style.display='block';place();void load();}}
+    if(key!==next){key=next;epoch++;clear();if(key&&settings.floating){host.style.display='block';place();void badge();}}
   }
   host.style.display=key&&settings.floating?'block':'none';
 }
-chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key)void load();});
-chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();if(key)void load();}});
+chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key&&settings.floating)void badge();});
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.authRevision){epoch++;clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();$('count').hidden=true;if(key&&settings.floating)void badge();}});
 setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',place);
-window.addEventListener('focus',()=>{check();if(key&&settings.floating)void load();});
-setInterval(()=>{if(key&&settings.floating&&document.visibilityState==='visible')void load();},120000);
-$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!key)return;$('panel').hidden=!$('panel').hidden;if(!$('panel').hidden){place();void load();$('name').focus();}};
+window.addEventListener('focus',()=>{check();if(key&&settings.floating&&$('panel').hidden)void badge();});
+$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!key)return;$('panel').hidden=!$('panel').hidden;if(!$('panel').hidden){place();historyRows=[];historyCursor=null;historyLoaded=false;void load();$('name').focus();}};
 $('close').onclick=()=>{$('panel').hidden=true;};
 $('login').onclick=()=>send({type:'OPEN_LOGIN'}).catch(e=>message(e.message,true));
-$('refresh').onclick=()=>load(true);
+$('refresh').onclick=()=>{historyRows=[];historyCursor=null;historyLoaded=false;void load(true);};
 $('name').oninput=()=>{duplicateName='';message('');};
 $('form').onsubmit=async e=>{
   e.preventDefault();check();if(busy||!current?.user||!key)return;

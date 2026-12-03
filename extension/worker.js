@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth/web-extension';
-import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp } from 'firebase/firestore/lite';
+import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp, query, where, orderBy, documentId, limit, startAfter } from 'firebase/firestore/lite';
 import { parseConversation, taskMatches, isOpenTask, normalizedName, makeTask } from '../src/lib/conversation.mjs';
 
 const app = initializeApp({
@@ -11,32 +11,79 @@ const auth = initializeAuth(app,{persistence:indexedDBLocalPersistence});
 const db = getFirestore(app);
 const supported = new Set(['tui-giay-banh-mi-ha-noi.mysapo.net','in-dongduong.mysapogo.com']);
 const allowed = c => c && supported.has(c.tenant) ? c : null;
-let cache = null, inflight = null, generation = 0;
-const reset = () => {cache=null; inflight=null; generation++;};
-auth.onAuthStateChanged(()=>reset());
-async function profile() {
-  await auth.authStateReady();
-  const uid = auth.currentUser?.uid;
-  if(!uid) return null;
-  const snap = await getDoc(doc(db,'users',uid));
-  if(auth.currentUser?.uid !== uid) throw new Error('Tài khoản đã thay đổi.');
-  const data=snap.data();
-  if(!data?.active || !['SALE','ADMIN'].includes(data.role)) return null;
-  return { ...data, uid, displayName:data.displayName || data.name || data.username || '' };
+const TTL=60000, PAGE=20;
+let profileCache=null, readyCache=null, generation=0;
+const inflight=new Map();
+const reset=()=>{profileCache=null;readyCache=null;generation++;inflight.clear();};
+const keyFor=(uid,key)=>'quickTask:'+uid+':'+key;
+let cacheQueue=Promise.resolve();
+async function clearSession() {
+  reset();
+  await cacheQueue.catch(()=>{});
+  const all=await chrome.storage.session.get(null);
+  await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith('quickTask:')));
+  await chrome.storage.local.set({authRevision:Date.now()});
 }
-async function tasks(uid,force=false) {
-  if(!force && cache?.uid===uid && Date.now()-cache.time<120000) return cache.rows;
-  if(inflight?.uid===uid) return inflight.promise;
-  const epoch=generation;
-  const promise=getDocs(collection(db,'tasks')).then(snap=>{
-    const rows=snap.docs.map(d=>({...d.data(),id:d.id}));
-    if(epoch!==generation || auth.currentUser?.uid!==uid) throw new Error('Phiên đã thay đổi.');
-    cache={uid,time:Date.now(),rows}; return rows;
-  }).finally(()=>{if(inflight?.promise===promise) inflight=null;});
-  inflight={uid,promise}; return promise;
+async function profile(force=false) {
+  await auth.authStateReady();
+  const uid=auth.currentUser?.uid;
+  if(!uid)return null;
+  if(!force&&profileCache?.uid===uid&&Date.now()-profileCache.time<TTL)return profileCache.user;
+  const snap=await getDoc(doc(db,'users',uid));
+  if(auth.currentUser?.uid!==uid)throw new Error('Tài khoản đã thay đổi.');
+  const data=snap.data();
+  const user=data?.active&&['SALE','ADMIN'].includes(data.role)?{...data,uid,displayName:data.displayName||data.name||data.username||''}:null;
+  profileCache={uid,time:Date.now(),user};
+  return user;
+}
+async function assertReady(uid) {
+  if(readyCache?.uid===uid&&Date.now()-readyCache.time<TTL)return;
+  const snap=await getDoc(doc(db,'system','conversationIndexV1'));
+  if(snap.data()?.complete!==true)throw new Error('Admin cần hoàn tất chuẩn hóa task cũ trong Dữ liệu hệ thống trước khi dùng extension.');
+  readyCache={uid,time:Date.now()};
+}
+async function cached(uid,key) {
+  const id=keyFor(uid,key);
+  const row=(await chrome.storage.session.get(id))[id];
+  return row&&Date.now()-row.time<TTL?row:null;
+}
+async function saveCache(uid,key,rows) {
+  const id=keyFor(uid,key),epoch=generation;
+  const work=cacheQueue.catch(()=>{}).then(async()=>{
+    if(epoch!==generation||auth.currentUser?.uid!==uid)return;
+    const all=await chrome.storage.session.get(null);
+    const old=Object.entries(all).filter(([k])=>k.startsWith('quickTask:')&&k!==id).sort((a,b)=>b[1].time-a[1].time);
+    await chrome.storage.session.remove(old.filter(([,v],i)=>i>=49||Date.now()-v.time>TTL).map(([k])=>k));
+    await chrome.storage.session.set({[id]:{time:Date.now(),rows}});
+  });
+  cacheQueue=work;await work;
 }
 function compact(rows,c) {
-  return rows.filter(t=>taskMatches(t,c)).map(t=>({id:t.id,name:String(t.name||''),status:t.status,createdAt:t.createdAt?.seconds||0})).sort((a,b)=>b.createdAt-a.createdAt);
+  return rows.filter(t=>taskMatches(t,c)).map(t=>({id:t.id,name:String(t.name||''),status:t.status,createdAt:t.conversationSortMs||0})).sort((a,b)=>b.createdAt-a.createdAt);
+}
+async function activeTasks(uid,c,force=false) {
+  const id=keyFor(uid,c.conversationKey);
+  if(inflight.has(id))return inflight.get(id);
+  const previous=!force&&await cached(uid,c.conversationKey);
+  if(previous)return previous.rows;
+  if(inflight.has(id))return inflight.get(id);
+  const epoch=generation;
+  const promise=getDocs(query(collection(db,'tasks'),where('conversationKey','==',c.conversationKey),where('status','in',['DESIGNING','WAITING_DEPOSIT']))).then(async snap=>{
+    if(epoch!==generation||auth.currentUser?.uid!==uid)throw new Error('Phiên đã thay đổi.');
+    const rows=compact(snap.docs.map(d=>({...d.data(),id:d.id})),c);
+    await saveCache(uid,c.conversationKey,rows);return rows;
+  }).finally(()=>{if(inflight.get(id)===promise)inflight.delete(id);});
+  inflight.set(id,promise);return promise;
+}
+async function history(c,cursor) {
+  const clauses=[where('conversationKey','==',c.conversationKey),where('status','in',['SAPO_ORDERED','NO_ORDER']),orderBy('conversationSortMs','desc'),orderBy(documentId(),'desc')];
+  if(cursor) {
+    if(!Number.isFinite(cursor.ms)||typeof cursor.id!=='string'||!cursor.id||cursor.id.includes('/'))throw new Error('Trang lịch sử không hợp lệ.');
+    clauses.push(startAfter(cursor.ms,cursor.id));
+  }
+  const snap=await getDocs(query(collection(db,'tasks'),...clauses,limit(PAGE)));
+  const last=snap.docs.at(-1);
+  return {rows:compact(snap.docs.map(d=>({...d.data(),id:d.id})),c),next:snap.size===PAGE?{ms:last.data().conversationSortMs,id:last.id}:null};
 }
 async function context(sender, trusted, targetId) {
   let tab;
@@ -58,39 +105,53 @@ async function handle(m,sender) {
   if(m.type==='LOGIN' || m.type==='LOGOUT') {
     if(!trusted) throw new Error('Chỉ đăng nhập từ cửa sổ tiện ích.');
     await auth.authStateReady();
-    if(m.type==='LOGOUT') {await signOut(auth);reset();return {};}
+    if(m.type==='LOGOUT') {await signOut(auth);await clearSession();return {};}
     const username=String(m.username||'').trim().toLowerCase();
     if(!username || username.includes('@')) throw new Error('Nhập tên tài khoản Khách Ơi.');
+    await clearSession();
     await signInWithEmailAndPassword(auth,username+'@task.local',String(m.password||''));
     const user=await profile();
-    if(!user) {await signOut(auth);throw new Error('Tài khoản chưa hoạt động hoặc không có vai trò SALE/ADMIN.');}
+    if(!user) {await signOut(auth);await clearSession();throw new Error('Tài khoản chưa hoạt động hoặc không có vai trò SALE/ADMIN.');}
     return {user:{name:user.displayName,role:user.role}};
   }
   if(m.type==='OPEN_LOGIN') {
     if(!trusted) await context(sender,false);
     await chrome.tabs.create({url:chrome.runtime.getURL('popup.html')});return {};
   }
-  if(!['CONTEXT','CREATE'].includes(m.type)) throw new Error('Yêu cầu không hợp lệ.');
+  if(!['CONTEXT','BADGE','HISTORY','CREATE'].includes(m.type)) throw new Error('Yêu cầu không hợp lệ.');
   const ctx=await context(sender,trusted,m.tabId);
-  const user=await profile();
+  if(m.type==='BADGE') {
+    await auth.authStateReady();
+    const uid=auth.currentUser?.uid;
+    const entry=uid&&ctx.conversation?await cached(uid,ctx.conversation.conversationKey):null;
+    return {conversation:ctx.conversation,count:entry?entry.rows.length:null};
+  }
+  const user=await profile(m.type==='CREATE');
   const info=user?{name:user.displayName,role:user.role}:null;
   if(!ctx.conversation || !user) return {user:info,conversation:ctx.conversation,tabId:ctx.tabId,rows:[]};
+  await assertReady(user.uid);
   if(m.type==='CONTEXT') {
-    const rows=compact(await tasks(user.uid,m.refresh===true),ctx.conversation);
+    const rows=await activeTasks(user.uid,ctx.conversation,m.refresh===true);
     return {user:info,conversation:ctx.conversation,tabId:ctx.tabId,rows};
   }
-  if(m.key!==ctx.conversation.conversationKey) throw new Error('Đã chuyển khách. Mở lại form để tạo task.');
+  if(m.key!==ctx.conversation.conversationKey) throw new Error('Đã chuyển khách. Mở lại form để tiếp tục.');
+  if(m.type==='HISTORY') {
+    const result=await history(ctx.conversation,m.cursor);
+    if(auth.currentUser?.uid!==user.uid)throw new Error('Tài khoản đã thay đổi.');
+    return result;
+  }
   const name=String(m.name||'').trim();
   if(!name || name.length>300) throw new Error('Nhập tên task từ 1–300 ký tự.');
-  const rows=compact(await tasks(user.uid),ctx.conversation);
+  const rows=await activeTasks(user.uid,ctx.conversation);
   if(!m.confirmDuplicate && rows.some(t=>isOpenTask(t)&&normalizedName(t.name)===normalizedName(name))) return {duplicate:true};
   const now=await context(sender,trusted,ctx.tabId);
   if(now.conversation?.conversationKey!==m.key || auth.currentUser?.uid!==user.uid) throw new Error('Hội thoại hoặc tài khoản đã thay đổi.');
   const payload=makeTask(name,now.url,user,serverTimestamp(),'EXTENSION');
   const result=await addDoc(collection(db,'tasks'),payload);
-  const entry={...payload,id:result.id,createdAt:{seconds:Math.floor(Date.now()/1000)}};
-  if(cache?.uid===user.uid) cache.rows.unshift(entry);
-  return {created:true,rows:[{id:result.id,name,status:'DESIGNING',createdAt:entry.createdAt.seconds},...rows]};
+  const updated=[{id:result.id,name,status:'DESIGNING',createdAt:payload.conversationSortMs},...rows];
+  // Cache is an optimization only; do not report a successful write as failed if storage fails.
+  try {await saveCache(user.uid,ctx.conversation.conversationKey,updated);}catch{}
+  return {created:true,rows:updated};
 }
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(!m || typeof m.type!=='string') return false;

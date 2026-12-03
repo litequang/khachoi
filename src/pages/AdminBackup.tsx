@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { collection, getDocs, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Task } from '../types';
+import { ConversationMigration } from '../components/ConversationMigration';
+import { conversationMetadata } from '../lib/conversation.mjs';
 import { Download, Upload } from 'lucide-react';
 
 export const AdminBackup = () => {
@@ -108,6 +110,8 @@ export const AdminBackup = () => {
           
           // Re-hydrate timestamps correctly
           const hydratedData: any = { ...data };
+          for(const key of ['source','tenant','conversationId','conversationKey','conversationSortMs']) delete hydratedData[key];
+          Object.assign(hydratedData,conversationMetadata(data)||{});
           
           const fields = ['createdAt', 'updatedAt', 'designCompletedAt', 'sapoOrderedAt', 'noOrderAt'];
           fields.forEach(field => {
@@ -138,6 +142,7 @@ export const AdminBackup = () => {
       <h3 className="text-lg leading-6 font-medium text-gray-900 mb-6">Dữ liệu hệ thống</h3>
       
       <div className="space-y-8">
+        <ConversationMigration disabled={loading}/>
         {/* Export */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 border border-gray-100 rounded-lg bg-gray-50">
           <div>
