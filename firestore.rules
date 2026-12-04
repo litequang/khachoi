@@ -37,8 +37,8 @@ service cloud.firestore {
       allow read: if isSignedIn() && isUserActive();
       
       // Allow user to write their own profile, but prevent escalating privileges
-      allow update: if isSignedIn() && request.auth.uid == userId && 
-                    (!incoming().diff(existing()).affectedKeys().hasAny(['role', 'active']) || getUserRole() == 'ADMIN');
+      allow update: if isSignedIn() && isUserActive() && request.auth.uid == userId &&
+                    !incoming().diff(existing()).affectedKeys().hasAny(['role', 'active']);
 
       // Admin can create/update/delete any user
       allow create, update, delete: if isSignedIn() && isUserActive() && getUserRole() == 'ADMIN';

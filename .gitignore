@@ -8,3 +8,5 @@ coverage/
 !.env.example
 
 extension-dist/
+releases/*.zip
+releases/*.sha256

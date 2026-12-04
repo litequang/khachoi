@@ -30,6 +30,50 @@ Hai shop hiện được cấp quyền: tui-giay-banh-mi-ha-noi.mysapo.net và i
 - Kiểm tra Firestore rules bằng emulator với SALE, DESIGNER, ADMIN, disabled và admin backup restore; kiểm tra đăng nhập web SALE hiện hữu. Không deploy rules trước khi nghiệm thu.
 - Không triển khai production hoặc ghi task vào Firestore thật khi chưa có tài khoản test và người dùng duyệt.
 
-Lưu ý: web Login hiện có logic ghi role/active sau đăng nhập, có thể xung đột rules với SALE. Extension không sử dụng logic đó; cần kiểm tra/sửa riêng nếu test web phát hiện lỗi.
+## Rà soát nội bộ ngày 04/12/2026
+- Bắt đầu từ `e222529` trên `feat/khachoi-sapo-extension`. Giữ nguyên Firebase Web App config hiện tại (`khachoi`), không ghi dữ liệu production.
+- Login web chỉ xác thực và đọc hồ sơ hiện có; không ghi lại role/active, không tự tạo user, không tự mở khóa. SALE giữ nguyên quyền. Hồ sơ thiếu/khóa/vai trò lạ được từ chối và đăng xuất. AuthProvider hủy listener cũ khi đổi tài khoản/unmount, bỏ kết quả từ phiên cũ.
+- Rules chặn cả ADMIN bị khóa tự kích hoạt lại tài khoản. ADMIN đang hoạt động vẫn có thể quản trị user, chuẩn hóa và phục hồi backup.
+- Đọc/ghi cache lỗi không chặn truy vấn/tạo task thành công. Đăng nhập extension thất bại xóa phiên trước. Badge dùng thời hạn cache gốc, không kéo dài TTL khi mở lại popup/xem lịch sử. Yêu cầu Chromium 120 trở lên được khai báo trong manifest.
+- Backup JSON được chuyển lại thành Firestore Timestamp trước khi ghi, kể cả seconds = 0. Kiểm tra ID và hydrate toàn bộ file trước lô ghi đầu tiên; giữ các trường nghiệp vụ và tính lại metadata từ URL. Chuẩn hóa chỉ patch metadata, idempotent, giữ sort time hợp lệ. Firestore lưu Timestamp ở độ chính xác microsecond.
+- Cập nhật lockfile bằng các bản vá tương thích; override `@grpc/grpc-js ~1.13.6` vì Firebase Node dependency còn ghim nhánh 1.9. Không hạ Firebase SDK. `npm audit`: 0 lỗ hổng tại thời điểm kiểm tra.
+- `npm run test:extension`: 21/21; `npm run test:rules`: 11/11 trên Auth + Firestore emulator, project `demo-khachoi-review`; `npm run test:smoke`: 2/2, gồm production web bundle/Login/bảo vệ route và Chromium MV3 đăng nhập/tạo task/cache/logout với Firebase giả lập và DNS ngoài bị chặn. `npm run lint`, `npm run build`, `npm run build:extension` đều đạt. Web còn cảnh báo chunk lớn hơn 500 kB; không phải lỗi build.
+- Hai composite indexes trong `firestore.indexes.json` khớp query task đang xử lý và lịch sử. Lịch sử dùng `conversationSortMs DESC, __name__ DESC`; Firestore tự thêm `__name__` cùng chiều field cuối. Lệnh chỉ đọc `firebase firestore:indexes --project khachoi --json` bị HTTP 403 do tài khoản CLI không có quyền. Chưa xác nhận được trạng thái index production; phải kiểm tra READY bằng tài khoản có quyền khi triển khai. Rules production cũng chưa được đối chiếu trực tiếp; kết quả Rules ở đây là từ source và emulator.
+- Không thêm full scan hay polling tasks. Test worker đếm request để xác nhận badge chỉ dùng session cache, CONTEXT lặp trong TTL không query lại, gộp request đồng thời, lịch sử limit 20/cursor, không fallback scan khi chưa chuẩn hóa. **Giới hạn cũ:** Analytics vẫn subscribe toàn bộ tasks khi mở trang; export backup cũng đọc toàn bộ khi bấm. Dashboard subscribe task mở và nhóm kết thúc đang xem; chưa có server pagination cho Dashboard. Không dùng các luồng đó để đo quota riêng của extension.
 
-Kiểm thử logic trên Node 22: 7/7 PASS với mã nguồn và test có blob SHA khớp GitHub. Chưa cài dependencies/build toàn dự án, chưa kiểm thử emulator hay trình duyệt thật.
+Chạy lại kiểm thử trên Node 22 và Java 21, dùng Firebase CLI đã cài:
+```powershell
+npm ci
+npm run test:extension
+npm run lint
+npm run build
+npm run build:extension
+firebase emulators:exec --project demo-khachoi-review --config firebase.emulator.json --only 'auth,firestore' "npm run test:rules"
+npx playwright install chromium
+npm run test:smoke
+```
+`test:rules` từ chối chạy nếu không trỏ đúng hai emulator local. Không đọc `.env` trong tests Firebase. Smoke Chromium dùng trình duyệt/profile riêng, không dùng phiên Chrome/Edge cá nhân. Kiểm thử trên Sapo và tài khoản production thực vẫn cần người dùng duyệt riêng.
+
+## Merge và triển khai — chỉ thực hiện sau khi người dùng duyệt
+1. Kiểm tra diff nhánh và nghiệm thu trên tài khoản test/hai shop. Tạo PR từ `feat/khachoi-sapo-extension` sang `main`; merge sau duyệt. Không áp dụng stash local của main vào PR này.
+2. Tại checkout sạch của `main`: `git pull --ff-only`, `npm ci`, chạy lại các kiểm tra trên và build bằng config Firebase `khachoi`. Backup dữ liệu trước mọi thao tác chuẩn hóa/restore. Repo hiện không có `.firebaserc`; luôn truyền project rõ ràng.
+3. Sau khi được phép triển khai, chạy lần lượt:
+   ```powershell
+   firebase deploy --project khachoi --only firestore:indexes
+   # Chờ composite indexes của tasks ở trạng thái READY trong Firebase Console.
+   firebase deploy --project khachoi --only firestore:rules
+   firebase deploy --project khachoi --only hosting
+   ```
+   Không dùng `--force` để tự xóa indexes ngoài cấu hình; xem xét riêng nếu CLI đề nghị xóa. Xác nhận tất cả máy đã dùng web mới và đăng nhập SALE giữ nguyên quyền trước bước kế tiếp.
+4. **Xin duyệt riêng cho chuẩn hóa dữ liệu thật.** Sau khi duyệt, ADMIN mở Dữ liệu hệ thống, chạy từng lô tối đa 150 task trên một máy, không restore/ghi bằng bản web cũ đồng thời. Kiểm tra progress và chỉ tiếp tục lô sau; không quét lại từ đầu nếu đang dở. Extension chỉ truy vấn khi marker `system/conversationIndexV1.complete` là true.
+5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.1.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu SALE/ADMIN, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
+
+Đóng gói trên Windows sau `npm run build:extension`:
+```powershell
+New-Item -ItemType Directory -Force releases
+Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.1.zip -Force
+Get-FileHash releases/KhachOi-Extension-v1.1.zip -Algorithm SHA256
+```
+ZIP đặt `manifest.json` ngay gốc; không chứa `.env`, node_modules hay source/tests. Bản ZIP là sản phẩm local, được ignore khỏi Git; các sửa mã nguồn và kiểm thử được commit lên nhánh.
+
+Tài liệu đối chiếu: [Firebase Auth cho MV3](https://firebase.google.com/docs/auth/web/chrome-extension), [thứ tự index](https://firebase.google.com/docs/firestore/query-data/index-overview), [kiểu dữ liệu Timestamp](https://firebase.google.com/docs/firestore/manage-data/data-types), [bản vá gRPC](https://github.com/grpc/grpc-node/security/advisories/GHSA-m9gg-hp2v-232j).

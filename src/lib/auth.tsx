@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { User as FirebaseUser, onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
-import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from './firebase';
 import { User } from '../types';
 
@@ -28,15 +28,23 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return;
     }
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+    let unsubscribeDoc: (() => void) | undefined;
+    let revision = 0;
+    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      unsubscribeDoc?.();
+      unsubscribeDoc = undefined;
+      const currentRevision = ++revision;
+      setUser(null);
+      setLoading(!!firebaseUser);
       if (firebaseUser) {
         // Listen to the user document in Firestore to stay synced with active/role status
         const userDocRef = doc(db, 'users', firebaseUser.uid);
-        const unsubscribeDoc = onSnapshot(userDocRef, (docSnap) => {
+        unsubscribeDoc = onSnapshot(userDocRef, (docSnap) => {
+          if (currentRevision !== revision) return;
           if (docSnap.exists()) {
             const userData = docSnap.data();
-            if (userData.active) {
-               setUser({ uid: firebaseUser.uid, displayName: userData.name || userData.displayName, ...userData } as User);
+            if (userData.active === true && ['ADMIN', 'SALE', 'DESIGNER'].includes(userData.role)) {
+               setUser({ ...userData, uid: firebaseUser.uid, displayName: userData.displayName || userData.name || userData.username || '' } as User);
             } else {
                // User is not active, treat as logged out internally
                setUser(null);
@@ -46,21 +54,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           }
           setLoading(false);
         }, (error) => {
+          if (currentRevision !== revision) return;
           console.error("Error fetching user data:", error);
           setUser(null);
           setLoading(false);
         });
         
-        return () => {
-          unsubscribeDoc();
-        };
       } else {
         setUser(null);
         setLoading(false);
       }
     });
 
-    return () => unsubscribeAuth();
+    return () => { revision++; unsubscribeDoc?.(); unsubscribeAuth(); };
   }, []);
 
   const signOut = async () => {

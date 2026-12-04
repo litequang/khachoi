@@ -1,0 +1,166 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, documentId, limit, startAfter, serverTimestamp, writeBatch, terminate, Timestamp } from 'firebase/firestore';
+import { loginWithProfile } from '../src/lib/login.mjs';
+import { makeTask, conversationPatch } from '../src/lib/conversation.mjs';
+import { restoreTaskData } from '../src/lib/backup.mjs';
+
+// Hard stop if run outside the isolated local demo project. Never use .env.
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8085', 'Start firebase.emulator.json first');
+assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9095', 'Auth emulator is required');
+const projectId = 'demo-khachoi-review';
+const url = 'https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=legacy';
+const password = 'test-password-123';
+const clients = {};
+const apps = [];
+function client(name) {
+  const app = initializeApp({ projectId, apiKey: 'demo-key', appId: 'demo-app' }, name);
+  const auth = getAuth(app), db = getFirestore(app);
+  connectAuthEmulator(auth, 'http://127.0.0.1:9095', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8085);
+  apps.push({ app, db });
+  return { auth, db };
+}
+function encode(value) {
+  if (value === null) return { nullValue: null };
+  if (typeof value === 'string') return { stringValue: value };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number') return { integerValue: String(value) };
+  return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encode(v)])) } };
+}
+async function seed(path, data) {
+  const response = await fetch(`http://127.0.0.1:8085/v1/projects/${projectId}/databases/(default)/documents/${path}`, {
+    method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, encode(v)])) })
+  });
+  assert.equal(response.ok, true, await response.text());
+}
+const denied = promise => assert.rejects(promise, error => error.code === 'permission-denied');
+
+before(async () => {
+  await fetch(`http://127.0.0.1:8085/emulator/v1/projects/${projectId}/databases/(default)/documents`, { method: 'DELETE' });
+  await fetch(`http://127.0.0.1:9095/emulator/v1/projects/${projectId}/accounts`, { method: 'DELETE' });
+  for (const [name, role, active] of [['sale', 'SALE', true], ['designer', 'DESIGNER', true], ['admin', 'ADMIN', true], ['disabled', 'SALE', false], ['disabledadmin', 'ADMIN', false], ['missing', null, true], ['unknown', 'UNKNOWN', true]]) {
+    const instance = client(name);
+    const credential = await createUserWithEmailAndPassword(instance.auth, `${name}@task.local`, password);
+    instance.uid = credential.user.uid;
+    if (role) await seed(`users/${instance.uid}`, { username: name, displayName: name, role, active });
+    clients[name] = instance;
+  }
+  clients.anonymous = client('anonymous');
+  await seed('system/conversationIndexV1', { complete: false, scanned: 0 });
+  await seed('tasks/legacy', { name: 'Legacy task', url, status: 'WAITING_DEPOSIT', createdAt: { seconds: 12, nanoseconds: 50 }, createdByUid: 'historic', custom: 'keep' });
+});
+
+after(async () => {
+  for (const { app, db } of apps) { await terminate(db); await deleteApp(app); }
+});
+
+test('web SALE login preserves the exact existing role/active/profile; no profile write', async () => {
+  const c = clients.sale;
+  const before = (await getDoc(doc(c.db, 'users', c.uid))).data();
+  await signOut(c.auth);
+  const profile = await loginWithProfile(c.auth, c.db, '  SALE ', password);
+  assert.equal(profile.role, 'SALE');
+  assert.deepEqual((await getDoc(doc(c.db, 'users', c.uid))).data(), before);
+});
+
+test('web ADMIN and DESIGNER login use their provisioned roles', async () => {
+  for (const name of ['admin', 'designer']) {
+    const c = clients[name];
+    assert.equal((await loginWithProfile(c.auth, c.db, name, password)).role, name.toUpperCase());
+  }
+});
+
+test('disabled, missing and invalid-role profiles fail login and sign out', async () => {
+  for (const name of ['disabled', 'disabledadmin', 'missing', 'unknown']) {
+    const c = clients[name];
+    await assert.rejects(loginWithProfile(c.auth, c.db, name, password), /chưa được cấp quyền/);
+    assert.equal(c.auth.currentUser, null);
+  }
+});
+
+test('wrong password fails Authentication', async () => {
+  const c = clients.sale;
+  await assert.rejects(loginWithProfile(c.auth, c.db, 'sale', 'wrong-password'), error => error.code.startsWith('auth/'));
+});
+
+test('SALE cannot rewrite role/active, self-create an admin, or change task ownership', async () => {
+  const c = clients.sale;
+  await denied(updateDoc(doc(c.db, 'users', c.uid), { role: 'DESIGNER', active: true }));
+  await denied(setDoc(doc(c.db, 'users', 'self-admin'), { role: 'ADMIN', active: true }));
+  await denied(updateDoc(doc(c.db, 'tasks', 'legacy'), { createdByUid: c.uid }));
+  await updateDoc(doc(c.db, 'users', c.uid), { displayName: 'Sale renamed' });
+});
+
+test('disabled ADMIN cannot reactivate itself; disabled/anonymous task reads are denied', async () => {
+  const c = clients.disabledadmin;
+  await signInWithEmailAndPassword(c.auth, 'disabledadmin@task.local', password);
+  await denied(updateDoc(doc(c.db, 'users', c.uid), { active: true }));
+  assert.equal((await getDoc(doc(c.db, 'users', c.uid))).data().active, false);
+  await denied(getDocs(collection(c.db, 'tasks')));
+  await denied(getDocs(collection(clients.anonymous.db, 'tasks')));
+});
+
+test('SALE creates extension tasks; DESIGNER creates web tasks but cannot spoof extension origin or creator', async () => {
+  for (const name of ['sale', 'designer']) {
+    const c = clients[name], user = { uid: c.uid, role: name.toUpperCase(), active: true };
+    const payload = makeTask(name, url, user, serverTimestamp(), name === 'sale' ? 'EXTENSION' : 'WEB');
+    await setDoc(doc(c.db, 'tasks', `created-${name}`), payload);
+    if (name === 'designer') await denied(setDoc(doc(c.db, 'tasks', 'forbidden-extension'), { ...payload, creationOrigin: 'EXTENSION' }));
+    await denied(setDoc(doc(c.db, 'tasks', 'spoofed'), { ...payload, createdByUid: 'someone-else' }));
+  }
+});
+
+test('legacy status changes stay compatible; SALE cannot delete tasks or normalize metadata', async () => {
+  const c = clients.sale;
+  await updateDoc(doc(c.db, 'tasks', 'legacy'), { status: 'SAPO_ORDERED', sapoOrderCode: 'SO123', updatedAt: serverTimestamp(), updatedByUid: c.uid });
+  await denied(deleteDoc(doc(c.db, 'tasks', 'legacy')));
+  await denied(updateDoc(doc(c.db, 'tasks', 'legacy'), { conversationKey: 'spoof' }));
+  await denied(setDoc(doc(c.db, 'system', 'conversationIndexV1'), { complete: true }));
+});
+
+test('ADMIN normalizes 150 legacy tasks and checkpoint atomically, without changing business data', async () => {
+  const c = clients.admin;
+  const seedBatch = writeBatch(c.db);
+  for (let i = 0; i < 150; i++) seedBatch.set(doc(c.db, 'tasks', `batch-${String(i).padStart(3, '0')}`), { name: `Old ${i}`, url, status: 'NO_ORDER', createdByUid: 'historic', createdAt: { seconds: 12, nanoseconds: 50 } });
+  await seedBatch.commit();
+  const rows = await getDocs(query(collection(c.db, 'tasks'), orderBy(documentId()), limit(150)));
+  const batch = writeBatch(c.db);
+  for (const d of rows.docs) batch.update(d.ref, conversationPatch(d.data()));
+  batch.set(doc(c.db, 'system', 'conversationIndexV1'), { complete: false, cursor: rows.docs.at(-1).id, scanned: 150 });
+  await batch.commit();
+  const d = (await getDoc(rows.docs[0].ref)).data();
+  assert.equal(d.status, 'NO_ORDER');
+  assert.equal(d.createdByUid, 'historic');
+  assert.equal(d.createdAt.seconds, 12);
+  assert.equal(conversationPatch(d), null);
+  const next = await getDocs(query(collection(c.db, 'tasks'), orderBy(documentId()), startAfter(rows.docs.at(-1)), limit(150)));
+  assert.ok(next.docs.every(d => !rows.docs.some(previous => previous.id === d.id)));
+});
+
+test('history query returns stable 20-item pages with equal timestamps and no duplicates', async () => {
+  const c = clients.admin;
+  const key = conversationPatch({ url }).conversationKey;
+  const base = [where('conversationKey', '==', key), where('status', 'in', ['SAPO_ORDERED', 'NO_ORDER']), orderBy('conversationSortMs', 'desc'), orderBy(documentId(), 'desc')];
+  const first = await getDocs(query(collection(c.db, 'tasks'), ...base, limit(20)));
+  assert.equal(first.size, 20);
+  const last = first.docs.at(-1);
+  const second = await getDocs(query(collection(c.db, 'tasks'), ...base, startAfter(last.data().conversationSortMs, last.id), limit(20)));
+  assert.equal(second.size, 20);
+  assert.equal(new Set([...first.docs, ...second.docs].map(d => d.id)).size, 40);
+});
+
+test('ADMIN restores historical ownership/status and native Timestamp with recomputed metadata', async () => {
+  const c = clients.admin;
+  const { id, data } = restoreTaskData({ id: 'restored', url, status: 'SAPO_ORDERED', name: 'Historical', createdByUid: 'old-owner', createdAt: { seconds: 0, nanoseconds: 123456789 }, custom: 'keep' });
+  await setDoc(doc(c.db, 'tasks', id), data);
+  const stored = (await getDoc(doc(c.db, 'tasks', id))).data();
+  assert.ok(stored.createdAt instanceof Timestamp);
+  // Firestore stores timestamps to microsecond precision (rounding down).
+  assert.equal(stored.createdAt.nanoseconds, 123456000);
+  assert.equal(stored.createdByUid, 'old-owner');
+  assert.equal(stored.custom, 'keep');
+});

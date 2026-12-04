@@ -27,7 +27,10 @@ function clear() {badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=
 function apply(data) {
   current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
   $('login').hidden=!!data.user;$('form').hidden=!data.user;$('actions').hidden=!data.user;
-  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';badgeExpiry=Date.now()+60000;
+  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
+  // Use the cache's original expiry, including when CONTEXT was a cache hit.
+  // Looking at history must not extend the badge's lifetime.
+  void badge();
   $('history').hidden=!data.user||(historyLoaded&&!historyCursor);$('history').textContent=historyLoaded?'Xem thêm 20 task':'Lịch sử (20 task)';
   if(data.user) renderRows($('rows'),[...data.rows,...historyRows]);else $('rows').replaceChildren();
 }
@@ -48,7 +51,7 @@ $('history').onclick=async()=>{
   catch(e){if(captured===epoch)message(e.message,true);}finally{historyBusy=false;$('history').disabled=false;}
 };
 function check() {
-  if(badgeExpiry&&Date.now()>=badgeExpiry&&$('panel').hidden){$('count').hidden=true;badgeExpiry=0;}
+  if(badgeExpiry&&Date.now()>=badgeExpiry){$('count').hidden=true;badgeExpiry=0;}
   if(!host.isConnected) document.documentElement.append(host);
   if(url!==location.href) {
     url=location.href;const c=parseConversation(url);const next=c?.conversationKey||'';

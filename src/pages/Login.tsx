@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { loginWithProfile } from '../lib/login.mjs';
 
 export const Login = () => {
   const [username, setUsername] = useState('');
@@ -22,24 +22,11 @@ export const Login = () => {
     setLoading(true);
 
     try {
-      const email = `${username.trim().toLowerCase()}@task.local`;
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      
-      // Auto-recreate user document if it was accidentally deleted
-      const { doc, setDoc } = await import('firebase/firestore');
-      const { db } = await import('../lib/firebase');
-      
-      await setDoc(doc(db, 'users', userCredential.user.uid), {
-        email: email,
-        name: username.trim().toUpperCase(),
-        role: username.trim().toLowerCase() === 'admin' ? 'ADMIN' : 'DESIGNER',
-        active: true
-      }, { merge: true });
-
+      await loginWithProfile(auth, db, username, password);
       navigate('/');
     } catch (err: any) {
       console.error(err);
-      setError('Tài khoản hoặc mật khẩu không đúng.');
+      setError(err.code?.startsWith('auth/') ? 'Tài khoản hoặc mật khẩu không đúng.' : err.message || 'Không thể đăng nhập. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }

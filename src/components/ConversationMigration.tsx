@@ -2,7 +2,7 @@ import React,{useState} from 'react';
 import {collection,doc,documentId,getDocFromServer,getDocsFromServer,query,orderBy,limit,startAfter,writeBatch,deleteField,serverTimestamp} from 'firebase/firestore';
 import {db} from '../lib/firebase';
 import {useAuth} from '../lib/auth';
-import {conversationMetadata} from '../lib/conversation.mjs';
+import {conversationMetadata,conversationPatch} from '../lib/conversation.mjs';
 const PAGE=150;
 export function ConversationMigration({disabled=false}:{disabled?:boolean}) {
   const {user}=useAuth();
@@ -24,11 +24,8 @@ export function ConversationMigration({disabled=false}:{disabled?:boolean}) {
       for(const d of snap.docs){
         const data=d.data();const meta=conversationMetadata(data);
         if(meta){
-          if(Object.entries(meta).some(([key,value])=>data[key]!==value)){
-            // Retain valid numeric sort timestamp on already-indexed new tasks.
-            const patch={...meta,conversationSortMs:Number.isFinite(data.conversationSortMs)&&data.conversationKey===meta.conversationKey?data.conversationSortMs:meta.conversationSortMs};
-            if(Object.entries(patch).some(([key,value])=>data[key]!==value)){batch.update(d.ref,patch);changed++;}
-          }
+          const patch=conversationPatch(data);
+          if(patch){batch.update(d.ref,patch);changed++;}
         }else if(['conversationKey','conversationId','tenant','source','conversationSortMs'].some(key=>key in data)){
           batch.update(d.ref,{conversationKey:deleteField(),conversationId:deleteField(),tenant:deleteField(),source:deleteField(),conversationSortMs:deleteField()});changed++;
         }

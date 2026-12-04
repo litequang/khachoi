@@ -3,7 +3,7 @@ import { collection, getDocs, doc, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Task } from '../types';
 import { ConversationMigration } from '../components/ConversationMigration';
-import { conversationMetadata } from '../lib/conversation.mjs';
+import { restoreTaskData } from '../lib/backup.mjs';
 import { Download, Upload } from 'lucide-react';
 
 export const AdminBackup = () => {
@@ -94,7 +94,9 @@ export const AdminBackup = () => {
       const chunks = [];
       let currentChunk = [];
       
-      for (const task of restorePreview.tasks) {
+      // Validate the entire backup before committing its first batch.
+      const prepared = restorePreview.tasks.map(restoreTaskData);
+      for (const task of prepared) {
         currentChunk.push(task);
         if (currentChunk.length === 450) {
           chunks.push(currentChunk);
@@ -106,23 +108,8 @@ export const AdminBackup = () => {
       for (const chunk of chunks) {
         const batch = writeBatch(db);
         chunk.forEach((taskData: any) => {
-          const { id, ...data } = taskData;
-          
-          // Re-hydrate timestamps correctly
-          const hydratedData: any = { ...data };
-          for(const key of ['source','tenant','conversationId','conversationKey','conversationSortMs']) delete hydratedData[key];
-          Object.assign(hydratedData,conversationMetadata(data)||{});
-          
-          const fields = ['createdAt', 'updatedAt', 'designCompletedAt', 'sapoOrderedAt', 'noOrderAt'];
-          fields.forEach(field => {
-            if (hydratedData[field] && typeof hydratedData[field] === 'object' && hydratedData[field].seconds) {
-              // Convert plain object back to Firestore Timestamp format if needed, or leave as is if the SDK handles it
-              // We'll trust the set operation with the exact backup object. If it fails, we construct Timestamp.
-              // For simplicity, we just pass the object, firestore often accepts plain objects matching {seconds, nanoseconds}.
-            }
-          });
-
-          batch.set(doc(db, 'tasks', id), hydratedData, { merge: false }); // merge: false to fully overwrite
+          const { id, data } = taskData;
+          batch.set(doc(db, 'tasks', id), data, { merge: false });
         });
         await batch.commit();
       }

@@ -23,7 +23,7 @@ export const isOpenTask = task => ['DESIGNING','WAITING_DEPOSIT'].includes(task.
 export const normalizedName = name => String(name ?? '').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('vi');
 export function historyTime(value) {
   if (typeof value?.toMillis === 'function') return value.toMillis();
-  if (typeof value?.seconds === 'number') return value.seconds * 1000 + Math.floor((value.nanoseconds || 0) / 1000000);
+  if (typeof value?.seconds === 'number') return value.seconds * 1000 + (value.nanoseconds || 0) / 1000000;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') { const time = Date.parse(value); if (Number.isFinite(time)) return time; }
   return 0;
@@ -32,8 +32,15 @@ export function conversationMetadata(task) {
   const conversation = parseConversation(task.url);
   return conversation ? {...conversation, conversationSortMs:historyTime(task.createdAt) || historyTime(task.updatedAt)} : null;
 }
+// Patch only index metadata; never overwrite legacy task business fields.
+export function conversationPatch(task) {
+  const meta = conversationMetadata(task);
+  if (!meta) return null;
+  const patch = {...meta, conversationSortMs: Number.isFinite(task.conversationSortMs) && task.conversationKey === meta.conversationKey ? task.conversationSortMs : meta.conversationSortMs};
+  return Object.entries(patch).some(([key, value]) => task[key] !== value) ? patch : null;
+}
 export function makeTask(name, rawUrl, user, stamp, origin = 'WEB') {
-  if (!user?.uid || !user.active || !['ADMIN','SALE','DESIGNER'].includes(user.role)) throw new Error('Tài khoản không có quyền.');
+  if (!user?.uid || user.active !== true || !['ADMIN','SALE','DESIGNER'].includes(user.role)) throw new Error('Tài khoản không có quyền.');
   const title = name.trim();
   let url = rawUrl.trim();
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
