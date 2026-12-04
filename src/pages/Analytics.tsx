@@ -304,6 +304,7 @@ export const Analytics = () => {
     const totalNew = filteredTasks.length;
     const sapoTasks = filteredTasks.filter(t => t.status === 'SAPO_ORDERED');
     const waitingTasks = filteredTasks.filter(t => t.status === 'WAITING_DEPOSIT');
+    const waitingOrderTasks=filteredTasks.filter(t=>t.status==='WAITING_ORDER');
     const designingTasks = filteredTasks.filter(t => t.status === 'DESIGNING');
     const noOrderTasks = filteredTasks.filter(t => t.status === 'NO_ORDER');
     const totalClicks = filteredTasks.reduce((acc, t) => acc + (t.linkClickCount || 0), 0);
@@ -360,6 +361,7 @@ export const Analytics = () => {
       totalNew,
       sapoCount: sapoTasks.length,
       waitingCount: waitingTasks.length,
+      waitingOrderCount:waitingOrderTasks.length,
       designingCount: designingTasks.length,
       noOrderCount: noOrderTasks.length,
       totalClicks,
@@ -407,7 +409,7 @@ export const Analytics = () => {
       st.clicks += (task.linkClickCount || 0);
 
       if (task.status === 'SAPO_ORDERED') st.sapoOrdered += 1;
-      if (task.status === 'WAITING_DEPOSIT' || task.status === 'SAPO_ORDERED') st.completed += 1;
+      if (task.status === 'WAITING_DEPOSIT' || task.status === 'WAITING_ORDER' || task.status === 'SAPO_ORDERED') st.completed += 1;
       if (task.status === 'NO_ORDER') st.noOrder += 1;
 
       const created = getMs(task.createdAt);
@@ -479,7 +481,7 @@ export const Analytics = () => {
             st.orderDurations.push(diff);
           }
         }
-      } else if (task.status === 'WAITING_DEPOSIT') {
+      } else if (task.status === 'WAITING_DEPOSIT' || task.status === 'WAITING_ORDER') {
         st.waitingDeposit += 1;
       } else if (task.status === 'DESIGNING') {
         st.designing += 1;
@@ -535,6 +537,7 @@ export const Analytics = () => {
     return [
       { name: 'Đang thiết kế', value: kpis.designingCount, color: '#3b82f6' },
       { name: 'Đợi cọc', value: kpis.waitingCount, color: '#eab308' },
+      { name: 'Đợi lên đơn', value:kpis.waitingOrderCount,color:'#6366f1' },
       { name: 'Đã lên Sapo', value: kpis.sapoCount, color: '#10b981' },
       { name: 'Đuổi khách', value: kpis.noOrderCount, color: '#f43f5e' },
     ].filter(item => item.value > 0);
@@ -553,6 +556,7 @@ export const Analytics = () => {
       `• Tổng task mới: ${kpis.totalNew}\n` +
       `• Đã lên đơn Sapo: ${kpis.sapoCount} (${kpis.conversionRate}%)\n` +
       `• Đợi cọc: ${kpis.waitingCount}\n` +
+      `• Đợi lên đơn: ${kpis.waitingOrderCount}\n` +
       `• Đang làm: ${kpis.designingCount}\n` +
       `• Đuổi khách: ${kpis.noOrderCount} (${kpis.dropRate}%)\n` +
       `• Tốc độ xử lý TB: ${formatDuration(kpis.avgDurationMs)}\n` +
@@ -990,6 +994,7 @@ export const Analytics = () => {
               <div className="flex flex-col">
                 <span className="text-[10px] text-slate-500">Đợi cọc</span>
                 <span className="font-bold text-slate-800">{kpis.waitingCount}</span>
+                <span className="text-[10px] text-slate-500">Đợi lên đơn: {kpis.waitingOrderCount}</span>
               </div>
             </div>
             <div className="flex items-center gap-2 p-2 rounded-xl bg-emerald-50/60 border border-emerald-100">
@@ -1510,11 +1515,13 @@ export const Analytics = () => {
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                         task.status === 'SAPO_ORDERED' ? 'bg-emerald-100 text-emerald-700' :
                         task.status === 'WAITING_DEPOSIT' ? 'bg-yellow-100 text-yellow-700' :
+                         task.status === 'WAITING_ORDER' ? 'bg-indigo-100 text-indigo-700' :
                         task.status === 'NO_ORDER' ? 'bg-rose-100 text-rose-700' :
                         'bg-blue-100 text-blue-700'
                       }`}>
                         {task.status === 'SAPO_ORDERED' ? 'Đã lên Sapo' :
                          task.status === 'WAITING_DEPOSIT' ? 'Đợi cọc' :
+                          task.status === 'WAITING_ORDER' ? 'Đợi lên đơn' :
                          task.status === 'NO_ORDER' ? 'Đuổi khách' : 'Đang TK'}
                       </span>
                     </div>

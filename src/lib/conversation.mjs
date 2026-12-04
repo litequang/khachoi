@@ -19,7 +19,7 @@ export function taskMatches(task, conversation) {
   // URL is authoritative, including for old tasks and imported backups.
   return parseConversation(task.url)?.conversationKey === conversation.conversationKey;
 }
-export const isOpenTask = task => ['DESIGNING','WAITING_DEPOSIT'].includes(task.status);
+export const isOpenTask = task => ['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(task.status);
 export const normalizedName = name => String(name ?? '').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('vi');
 export function historyTime(value) {
   if (typeof value?.toMillis === 'function') return value.toMillis();

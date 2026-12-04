@@ -14,6 +14,7 @@ export const AdminBackup = () => {
     total: number;
     designing: number;
     waiting: number;
+    waitingOrder: number;
     sapo: number;
     noOrder: number;
   } | null>(null);
@@ -72,6 +73,7 @@ export const AdminBackup = () => {
           total: tasks.length,
           designing: tasks.filter((t: any) => t.status === 'DESIGNING').length,
           waiting: tasks.filter((t: any) => t.status === 'WAITING_DEPOSIT').length,
+          waitingOrder:tasks.filter((t:any)=>t.status==='WAITING_ORDER').length,
           sapo: tasks.filter((t: any) => t.status === 'SAPO_ORDERED').length,
           noOrder: tasks.filter((t: any) => t.status === 'NO_ORDER').length,
         });
@@ -170,6 +172,7 @@ export const AdminBackup = () => {
                 <ul className="list-disc pl-5 mt-1">
                   <li>Đang thiết kế: {restorePreview.designing}</li>
                   <li>Đợi cọc: {restorePreview.waiting}</li>
+                  <li>Đợi lên đơn: {restorePreview.waitingOrder}</li>
                   <li>Đã lên Sapo: {restorePreview.sapo}</li>
                   <li>Đuổi khách: {restorePreview.noOrder}</li>
                 </ul>

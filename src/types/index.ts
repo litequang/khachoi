@@ -1,5 +1,5 @@
 export type Role = "ADMIN" | "DESIGNER" | "SALE";
-export type TaskStatus = "DESIGNING" | "WAITING_DEPOSIT" | "SAPO_ORDERED" | "NO_ORDER";
+export type TaskStatus = "DESIGNING" | "WAITING_DEPOSIT" | "WAITING_ORDER" | "SAPO_ORDERED" | "NO_ORDER";
 
 export interface User {
   uid: string;
@@ -28,6 +28,8 @@ export interface Task {
   createdAt: any;
   updatedAt: any;
   designCompletedAt: any | null;
+  lastDesignOpenedAt?: any;
+  saleWaitingAt?: any;
   sapoOrderedAt: any | null;
   noOrderAt: any | null;
 

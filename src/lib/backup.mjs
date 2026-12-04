@@ -8,7 +8,7 @@ export function restoreTaskData(task) {
   const { id, ...data } = task;
   // JSON maps are not Firestore Timestamps. Preserve original precision,
   // including seconds === 0, for date queries and legacy Dashboard rendering.
-  for (const field of ['createdAt', 'updatedAt', 'designCompletedAt', 'sapoOrderedAt', 'noOrderAt']) {
+  for (const field of ['createdAt', 'updatedAt', 'designCompletedAt', 'sapoOrderedAt', 'noOrderAt', 'lastDesignOpenedAt', 'saleWaitingAt']) {
     const value = data[field];
     if (value && typeof value === 'object' && 'seconds' in value) {
       data[field] = new Timestamp(value.seconds, value.nanoseconds ?? 0);

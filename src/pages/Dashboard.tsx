@@ -4,6 +4,7 @@ import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, increme
 import { db } from '../lib/firebase';
 import { useAuth } from '../lib/auth';
 import { Task } from '../types';
+import {ACTIVE_STATUSES,compareDesign,designOpenPatch,saleQueue} from '../lib/workQueue.mjs';
 import { 
   ExternalLink, 
   Check, 
@@ -66,7 +67,7 @@ export const Dashboard = () => {
   const [showFirebaseUsage, setShowFirebaseUsage] = useState(false);
 
   useEffect(() => {
-    const q = query(collection(db, 'tasks'),where('status','in',['DESIGNING','WAITING_DEPOSIT']));
+    const q = query(collection(db, 'tasks'),where('status','in',ACTIVE_STATUSES));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const tasksData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Task));
       setOpenTasks(tasksData);
@@ -112,14 +113,14 @@ export const Dashboard = () => {
   const newDesigningTasks = useMemo(() => {
     return tasks
       .filter(t => t.status === 'DESIGNING' && (!t.linkClickCount || t.linkClickCount === 0))
-      .sort((a, b) => getMs(a.createdAt || a.updatedAt) - getMs(b.createdAt || b.updatedAt));
+      .sort(compareDesign);
   }, [tasks]);
 
   // 1b. Task đang làm (đã mở link): sắp xếp theo thời gian cập nhật từ cũ -> mới
   const inProgressDesigningTasks = useMemo(() => {
     return tasks
       .filter(t => t.status === 'DESIGNING' && (t.linkClickCount && t.linkClickCount > 0))
-      .sort((a, b) => getMs(a.updatedAt) - getMs(b.updatedAt));
+      .sort(compareDesign);
   }, [tasks]);
 
   const designingTasksCount = newDesigningTasks.length + inProgressDesigningTasks.length;
@@ -130,6 +131,8 @@ export const Dashboard = () => {
       .filter(t => t.status === 'WAITING_DEPOSIT')
       .sort((a, b) => getMs(a.designCompletedAt || a.updatedAt) - getMs(b.designCompletedAt || b.updatedAt));
   }, [tasks]);
+
+  const orderTasks = useMemo(()=>saleQueue(tasks,'WAITING_ORDER') as Task[],[tasks]);
 
   // 3. Tab Đã lên đơn Sapo: sắp xếp từ MỚI -> CŨ (đơn mới lên nằm ở trên cùng)
   const allSapoTasks = useMemo(() => {
@@ -184,7 +187,7 @@ export const Dashboard = () => {
 
   const sapoCount=activeTab==='SAPO_ORDERED'&&!closedLoading&&!closedError?allSapoTasks.length:totals?.sapo;
   const noOrderCount=activeTab==='NO_ORDER'&&!closedLoading&&!closedError?allNoOrderTasks.length:totals?.noOrder;
-  const totalCount=sapoCount!==undefined&&noOrderCount!==undefined?designingTasksCount+waitingTasks.length+sapoCount+noOrderCount:undefined;
+  const totalCount=sapoCount!==undefined&&noOrderCount!==undefined?designingTasksCount+waitingTasks.length+orderTasks.length+sapoCount+noOrderCount:undefined;
   const totalClicks=totals?.clicks;
 
   const handleOpenLink = async (task: Task) => {
@@ -197,10 +200,7 @@ export const Dashboard = () => {
     if (user?.role === 'DESIGNER') {
       try {
         await updateDoc(doc(db, 'tasks', task.id), {
-          linkClickCount: increment(1),
-          updatedAt: serverTimestamp(),
-          updatedByUid: user.uid,
-          updatedByName: user.displayName
+          ...designOpenPatch(user,serverTimestamp(),increment)
         });
       } catch (error) {
         console.error("Lỗi cập nhật click:", error);
@@ -225,8 +225,9 @@ export const Dashboard = () => {
         updatedByName: user?.displayName
       };
 
-      if (newStatus === 'WAITING_DEPOSIT') {
-        updates.designCompletedAt = serverTimestamp();
+      if (newStatus === 'WAITING_DEPOSIT' || newStatus === 'WAITING_ORDER') {
+        updates.saleWaitingAt = serverTimestamp();
+        if (!task.designCompletedAt || task.status === 'DESIGNING') updates.designCompletedAt = serverTimestamp();
       }
 
       await updateDoc(doc(db, 'tasks', task.id), updates);
@@ -308,6 +309,7 @@ export const Dashboard = () => {
                  Đợi cọc
                </span>
             )}
+            {task.status === 'WAITING_ORDER' && <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-bold rounded">Đợi lên đơn</span>}
             {task.status === 'SAPO_ORDERED' && (
                <span className="px-2 py-0.5 bg-green-100 text-green-700 text-[10px] font-bold rounded-md border border-green-200 uppercase whitespace-nowrap">
                  Sapo: {task.sapoOrderCode}
@@ -348,7 +350,7 @@ export const Dashboard = () => {
             Mở Link
           </button>
 
-          {(task.status === 'DESIGNING' || task.status === 'WAITING_DEPOSIT' || task.status === 'NO_ORDER') && (
+          {(task.status === 'DESIGNING' || task.status === 'WAITING_DEPOSIT' || task.status === 'WAITING_ORDER' || task.status === 'NO_ORDER') && (
             <div className={`relative ${isGrid ? 'w-full' : ''}`}>
               <button 
                 onClick={() => setActiveDropdown(activeDropdown === task.id ? null : task.id)}
@@ -361,7 +363,7 @@ export const Dashboard = () => {
                     : 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/10'
                 } text-white rounded-lg text-xs font-bold shadow-md transition-all flex justify-center items-center gap-1.5 whitespace-nowrap w-full`}
               >
-                {task.status === 'DESIGNING' ? 'Hoàn thành' : task.status === 'WAITING_DEPOSIT' ? 'Xử lý' : 'Khôi phục'} 
+                {task.status === 'DESIGNING' ? 'Hoàn thành' : (task.status === 'WAITING_DEPOSIT' || task.status === 'WAITING_ORDER') ? 'Xử lý' : 'Khôi phục'} 
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${activeDropdown === task.id ? 'rotate-180' : ''}`} />
               </button>
 
@@ -407,7 +409,8 @@ export const Dashboard = () => {
                         </button>
                       </>
                     )}
-                    {task.status === 'WAITING_DEPOSIT' && (
+                    {(task.status === 'DESIGNING' || task.status === 'WAITING_DEPOSIT') && <button onClick={()=>{handleUpdateStatus(task,'WAITING_ORDER');setActiveDropdown(null);}} className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-blue-600 text-xs font-bold">Đợi lên đơn</button>}
+                    {(task.status === 'WAITING_DEPOSIT' || task.status === 'WAITING_ORDER') && (
                       <>
                         <button 
                           onClick={() => {
@@ -578,6 +581,7 @@ export const Dashboard = () => {
             >
               Đợi cọc ({waitingTasks.length})
             </button>
+            <button onClick={()=>setActiveTab('WAITING_ORDER')} className={'px-4 sm:px-5 py-2.5 rounded-lg text-sm whitespace-nowrap '+(activeTab==='WAITING_ORDER'?'font-bold bg-white text-blue-600 shadow-sm':'font-semibold text-slate-600')}>Đợi lên đơn ({orderTasks.length})</button>
             <button 
               onClick={() => setActiveTab('SAPO_ORDERED')}
               className={`px-4 sm:px-5 py-2.5 rounded-lg text-sm transition-all whitespace-nowrap ${activeTab === 'SAPO_ORDERED' ? 'font-bold bg-white text-blue-600 shadow-sm border border-slate-200' : 'font-semibold text-slate-600 hover:bg-white/40'}`}
@@ -671,6 +675,7 @@ export const Dashboard = () => {
           {activeTab === 'WAITING_DEPOSIT' && (
             waitingTasks.length > 0 ? waitingTasks.map((t, i) => renderTaskCard(t, i)) : <EmptyState message="Chưa có công việc trong mục Đợi cọc." />
           )}
+          {activeTab === 'WAITING_ORDER' && (orderTasks.length ? orderTasks.map((t,i)=>renderTaskCard(t,i)) : <EmptyState message="Chưa có công việc đợi lên đơn."/>)}
           {activeTab === 'SAPO_ORDERED' && !closedLoading && !closedError && (
             paginatedSapoTasks.length > 0 ? (
               paginatedSapoTasks.map((t, i) => renderTaskCard(t, i))
@@ -722,6 +727,7 @@ export const Dashboard = () => {
               </span>
               <span className="bg-slate-200/50 px-2 py-0.5 rounded-full font-bold text-slate-700">{waitingTasks.length}</span>
             </div>
+            <div className="flex items-center justify-between text-xs"><span className="text-slate-500 font-semibold">Đợi lên đơn</span><span className="font-bold">{orderTasks.length}</span></div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-500 font-semibold flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>

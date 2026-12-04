@@ -68,16 +68,17 @@ service cloud.firestore {
       allow update: if isSignedIn() && isUserActive() && (
         // Action: Update Status (Designer / Sale / Admin)
         (
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid', 'updatedByName', 'designCompletedAt', 'sapoOrderedAt', 'noOrderAt', 'sapoOrderCode'])
-          && incoming().status in ['DESIGNING', 'WAITING_DEPOSIT', 'SAPO_ORDERED', 'NO_ORDER']
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid', 'updatedByName', 'designCompletedAt', 'sapoOrderedAt', 'noOrderAt', 'sapoOrderCode', 'saleWaitingAt'])
+          && incoming().status in ['DESIGNING', 'WAITING_DEPOSIT', 'WAITING_ORDER', 'SAPO_ORDERED', 'NO_ORDER']
           && incoming().updatedByUid == request.auth.uid
         )
         ||
         // Action: Designer Click Increment
         (
           getUserRole() == 'DESIGNER'
-          && incoming().diff(existing()).affectedKeys().hasOnly(['linkClickCount', 'updatedAt', 'updatedByUid', 'updatedByName'])
-          && incoming().linkClickCount == existing().linkClickCount + 1
+          && incoming().diff(existing()).affectedKeys().hasOnly(['linkClickCount', 'updatedAt', 'updatedByUid', 'updatedByName', 'lastDesignOpenedAt'])
+          && incoming().linkClickCount == existing().get('linkClickCount', 0) + 1
+          && (!incoming().diff(existing()).affectedKeys().hasAny(['lastDesignOpenedAt']) || incoming().lastDesignOpenedAt == request.time)
           && incoming().updatedByUid == request.auth.uid
         )
         ||
