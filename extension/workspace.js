@@ -31,9 +31,9 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   for(const [k,l] of [['mine','Của tôi'],['all','Tất cả']])scopes.append(btn(l,()=>{scope=k;savePref();render();},'work-filter-button'+(scope===k?' selected':'')));el.append(scopes);
   const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const b=btn('',()=>toggle(id),'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));tiles.append(b);}el.append(tiles);
   const flow=data.flow?.mode==='order'?data.flow:null;
-  if(design){const switcher=node('div',undefined,'work-filter');
-   for(const [k,l] of [['design','Thiết kế'],['order','Lên đơn hàng']])switcher.append(btn(l,()=>{if(flow?.id&&k==='design'){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}mode=k;savePref();render();},'work-filter-button'+(mode===k?' selected':'')));el.append(switcher);}
-  const box=node('div',undefined,'work-next fixed-action');
+  if(design){const switcher=node('div',undefined,'work-filter work-mode');
+   for(const [k,l] of [['design','Thiết kế'],['order','Lên đơn hàng']])switcher.append(btn(l,()=>{if(flow?.id&&k==='design'){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}mode=k;savePref();render();},'work-filter-button mode-'+k+(mode===k?' selected':'')));el.append(switcher);}
+  const box=node('div',undefined,'work-next fixed-action '+(mode==='design'&&design?'action-design':flow?.id?'action-order action-active':'action-order'));
   if(mode==='design'&&design){
    const next=nextDesign(rows,key);box.append(node('small','TASK TIẾP THEO'),node('strong',next?.name||'Không còn task khác','work-name'));
    const b=btn('Mở task tiếp theo →',()=>action({type:'NEXT_TASK'}),'primary');b.disabled=busy||!next;box.append(b,node('small','Ưu tiên task mới, rồi lần mở lâu nhất.'));
@@ -43,20 +43,20 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
     if(codeId!==flow.id){codeId=flow.id;code='';}
     const matching=key===flow.key;
     box.append(node('small','ĐANG LÊN ĐƠN'),node('strong',flow.name||'Task đang xử lý','work-name'));
-    const lease=node('div',undefined,'work-lease');lease.append(node('small','Giữ chỗ đến '+new Date(flow.expiresAt||0).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})+'. Hết giờ cần gia hạn.'),btn('Gia hạn 5 phút',()=>action({type:'RENEW_ORDER',id:flow.id}),'work-filter-button'));box.append(lease);
-    const form=node('form');const input=node('input');input.type='text';input.maxLength=100;input.placeholder='Nhập mã đơn Sapo…';input.setAttribute('aria-label','Mã đơn Sapo');input.value=code;input.disabled=!matching||busy;
+    const lease=node('div',undefined,'work-lease');lease.append(node('small','Giữ chỗ đến '+new Date(flow.expiresAt||0).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})),btn('Gia hạn 5 phút',()=>action({type:'RENEW_ORDER',id:flow.id}),'work-filter-button'));lease.title='Hết giờ cần gia hạn trước khi xác nhận.';box.append(lease);
+    const form=node('form',undefined,'work-order-form');const input=node('input');input.type='text';input.maxLength=100;input.placeholder='Nhập mã đơn Sapo…';input.setAttribute('aria-label','Mã đơn Sapo');input.value=code;input.disabled=!matching||busy;
     const save=btn('Xác nhận đã lên đơn',()=>{},'primary');save.type='submit';save.disabled=busy||!matching||!code.trim();input.oninput=()=>{code=input.value;save.disabled=busy||!matching||!code.trim();};
-    form.onsubmit=e=>{e.preventDefault();if(matching&&code.trim())void action({type:'FINISH_ORDER',id:flow.id,key,code});};form.append(input,save);box.append(form);
-    const tools=node('div',undefined,'work-filter');tools.append(btn('Bỏ qua',()=>action({type:'SKIP_ORDER',id:flow.id})),btn('Đuổi khách',()=>{if(window.confirm('Chuyển task này sang Đuổi khách?'))void action({type:'REJECT_ORDER',id:flow.id,key});},'work-danger'));box.append(tools);
-    if(!matching){box.append(btn('Mở lại hội thoại',()=>action({type:'OPEN_TASK',id:flow.id,expectedStatus:'WAITING_ORDER'})));box.append(node('small','Chỉ xác nhận mã tại đúng hội thoại.'));}
+    form.onsubmit=e=>{e.preventDefault();if(matching&&code.trim())void action({type:'FINISH_ORDER',id:flow.id,key,code});};form.append(input,save);if(matching)box.append(form);
+    const tools=node('div',undefined,'work-filter order-tools');tools.append(btn('Bỏ qua',()=>action({type:'SKIP_ORDER',id:flow.id})),btn('Đuổi khách',()=>{if(window.confirm('Chuyển task này sang Đuổi khách?'))void action({type:'REJECT_ORDER',id:flow.id,key});},'work-danger'));box.append(tools);
+    if(!matching){box.append(btn('Mở lại hội thoại',()=>action({type:'OPEN_TASK',id:flow.id,expectedStatus:'WAITING_ORDER'}),'primary'));box.append(node('small','Chỉ xác nhận mã tại đúng hội thoại.'));}
    }else{
     box.append(node('small','ĐƠN HÀNG TIẾP THEO'),node('strong',next?.name||'Không còn đơn trong vòng xử lý','work-name'));
     const b=btn(flow?.started?'Lên đơn hàng tiếp theo →':'Lên đơn hàng →',()=>action({type:'NEXT_ORDER',scope:all?'all':'mine'}),'primary');b.disabled=busy||!next;box.append(b,node('small',all?'Đơn của tất cả nhân viên':'Chỉ đơn do tôi tạo'));
     if(flow?.skip?.length)box.append(btn('Xem lại đơn đã bỏ qua',()=>action({type:'RESET_ORDER',scope:all?'all':'mine'})));
    }
-  }el.append(box);
+  }for(const title of box.querySelectorAll('.work-name'))title.title=title.textContent;el.append(box);
   const links=node('div',undefined,'work-links');
-  links.append(btn('Task của hội thoại  ‹',()=>toggle('current')),btn('Lịch sử hội thoại  ‹',()=>toggle('history')));el.append(links);
+  links.append(btn('Task hội thoại ‹',()=>toggle('current')),btn('Lịch sử ‹',()=>toggle('history')));el.append(links);
   if(!view)return;
   const pane=side||node('div',undefined,'work-inline');if(side)side.hidden=false;else el.append(pane);
   const title=node('div',undefined,'work-header');title.append(node('strong',groups.find(g=>g[0]===view)?.[1]||(view==='current'?'Task hội thoại':'Lịch sử hội thoại')),btn('×',()=>toggle(view)));pane.append(title);

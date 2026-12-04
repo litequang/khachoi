@@ -6,7 +6,7 @@ host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:21
 const root=host.attachShadow({mode:'closed'});
 const style=document.createElement('style');style.textContent=css;
 const wrap=document.createElement('div');
-wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span></button><section class="panel fixed-main" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><div class="create-slot"><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form></div><div id="msg" role="status" class="work-toast" hidden></div><div id="workspace"></div><aside id="work-side" class="panel work-side" hidden></aside><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
+wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span></button><section class="panel fixed-main no-create" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><div class="create-slot"><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form></div><div id="msg" role="status" class="work-toast" hidden></div><div id="workspace"></div><aside id="work-side" class="panel work-side" hidden></aside><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
 let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,badgeExpiry=0,panelPosition=null;
@@ -20,7 +20,7 @@ function place(reposition=false) {
     host.style.left=x+'px';host.style.top=y+'px';host.style.right='auto';host.style.bottom='auto';
   } else {host.style.left='auto';host.style.top='auto';host.style.right='18px';host.style.bottom='90px';}
   const r=host.getBoundingClientRect();
-  const width=Math.min(320,innerWidth-16),height=Math.min(535,innerHeight-16);
+  const width=Math.min(320,innerWidth-16),height=Math.min(488,innerHeight-16);
   const x=panelPosition&&!reposition?panelPosition.x:Math.max(8,Math.min(r.right-width,innerWidth-width-8));
   const y=panelPosition&&!reposition?panelPosition.y:r.top>=height+16?r.top-height-8:Math.min(r.bottom+8,innerHeight-height-8);
   if(!$('panel').hidden)panelPosition={x,y};
@@ -31,10 +31,10 @@ function place(reposition=false) {
 }
 let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('msg').textContent=value;$('msg').className='work-toast '+(error?'error':'notice');$('msg').hidden=!value;if(value)toastTimer=setTimeout(()=>{$('msg').hidden=true;},4500);}
 function closePanel(){$('panel').hidden=true;panelPosition=null;$('toggle').setAttribute('aria-expanded','false');}
-function clear() {$('who').textContent='';badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
+function clear() {$('panel').classList.add('no-create');$('who').textContent='';badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
-  $('login').hidden=!!data.user;$('form').hidden=!data.user||!data.conversation;$('actions').hidden=!data.user||!data.conversation;
+  $('login').hidden=!!data.user;$('form').hidden=!data.user||!data.conversation;$('panel').classList.toggle('no-create',!data.user||!data.conversation);$('actions').hidden=!data.user||!data.conversation;
   $('count').hidden=!settings.count||!data.user||!data.conversation;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
   // Use the cache's original expiry, including when CONTEXT was a cache hit.
   // Looking at history must not extend the badge's lifetime.
@@ -47,7 +47,7 @@ function apply(data) {
 async function load(force=false) {
   const captured=epoch;
   try {const data=await send({type:'CONTEXT',refresh:force,key:key||undefined});if(captured!==epoch || (data.conversation?.conversationKey||'')!==key)return;apply(data);if($('msg').textContent==='Đang tải hội thoại…')message('');}
-  catch(e){if(captured===epoch){$('count').hidden=true;$('form').hidden=true;$('login').hidden=false;$('history').hidden=true;$('rows').replaceChildren();current=null;message(e.message,true);}}
+  catch(e){if(captured===epoch){$('count').hidden=true;$('form').hidden=true;$('panel').classList.add('no-create');$('login').hidden=false;$('history').hidden=true;$('rows').replaceChildren();current=null;message(e.message,true);}}
 }
 async function badge() {
   const captured=epoch;

@@ -31,4 +31,65 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 @media(prefers-reduced-motion:reduce){.floating{transition:none}}
 .work-tile{margin:0;max-height:none;overflow:visible;font-size:14px}
 .fixed-main.order-active .create-slot{display:none}.fixed-main.order-active .fixed-action{max-height:280px}.work-lease{display:flex;gap:6px;align-items:center}.work-lease small{flex:1}.work-lease button{flex:none;padding:4px 6px}
+
+/* Compact control panel; list pane owns scrolling at standard desktop heights. */
+.panel{--design:#2563eb;--deposit:#b45309;--order:#15803d}
+.work-mode .mode-design.selected{background:#dbeafe;color:#1d4ed8}
+.work-mode .mode-order.selected{background:#dcfce7;color:#166534}
+.work-tile.tasks{background:#f5f9ff;color:var(--design)}
+.work-tile.deposit{background:#fffbeb;color:var(--deposit)}
+.work-tile.order{background:#f0fdf4;color:var(--order)}
+.work-tile.tasks.selected{background:#dbeafe;border-color:#2563eb}
+.work-tile.deposit.selected{background:#fef3c7;border-color:#b45309}
+.work-tile.order.selected{background:#dcfce7;border-color:#15803d}
+.action-order{background:#f0fdf4;border:1px solid #dcfce7}
+.action-order small{color:#37644a}
+.action-order button.primary{background:#15803d;color:#fff}
+.action-order.action-active button.primary{background:#166534}
+.action-design{background:#eff6ff;border:1px solid #dbeafe}
+.action-design button.primary{background:#2563eb}
+.order-tools button{flex:1;font-size:12px;background:#e2e8f0;color:#475569}
+.order-tools button.work-danger{background:#fff1f2;color:#b91c1c;border:1px solid #fecdd3}
+.fixed-main{padding:12px;gap:4px;font-size:13px;line-height:1.3}
+.fixed-main .head{height:30px;flex:none;margin:0}
+.fixed-main .head strong{font-size:17px}
+.fixed-main .head button{width:30px;height:30px;padding:0}
+.fixed-main #who{height:16px;flex:none;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.fixed-main .create-slot{height:36px;flex:none;margin:3px 0}
+.fixed-main.no-create .create-slot,.fixed-main.order-active .create-slot{display:none}
+.fixed-main .create-slot form{display:flex;align-items:center;gap:5px;height:36px}
+.fixed-main .create-slot input{flex:1;min-width:0;margin:0;height:36px;padding:7px 8px;font-size:12px}
+.fixed-main .create-slot button{width:auto;flex:none;white-space:nowrap;padding:0 10px;height:36px;font-size:12px}
+.fixed-main #workspace{display:flex;flex-direction:column;gap:5px;flex:1;min-height:0;overflow:visible;scrollbar-gutter:auto}
+.fixed-main #workspace> *{flex-shrink:0}
+.fixed-main #workspace>.work-header{margin:0;min-height:26px;gap:6px}
+.fixed-main #workspace>.work-header button{padding:3px 8px}
+.fixed-main .work-total{font-size:19px}
+.fixed-main #workspace>.work-filter{margin:0;min-height:24px}
+.fixed-main .work-filter-button{padding:4px 6px;line-height:16px}
+.fixed-main .work-grid{gap:5px}
+.fixed-main .work-tile{min-height:54px;padding:5px 4px;gap:3px}
+.fixed-main .work-tile strong{font-size:20px}
+.fixed-main .work-tile span{font-size:10px;white-space:nowrap}
+.fixed-main .fixed-action{margin:0;min-height:140px;max-height:none;padding:9px;gap:5px;overflow:visible;align-content:start}
+.fixed-main .fixed-action.action-active{min-height:180px;max-height:none}
+.fixed-main .work-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:17px;line-height:18px}
+.fixed-main .fixed-action button{padding:6px 8px;min-height:28px;font-size:12px}
+.fixed-main .fixed-action button.primary{min-height:34px}
+.fixed-main .fixed-action small{font-size:10px;line-height:13px}
+.fixed-main .work-lease{gap:4px}
+.fixed-main .work-lease button{min-height:24px;padding:3px 6px;font-size:11px}
+.fixed-main .work-order-form{display:grid;gap:4px;margin:0}
+.fixed-main .work-order-form input{height:32px;margin:0;padding:5px 8px;font-size:12px}
+.fixed-main .order-tools{margin:0;gap:5px}
+.fixed-main .work-links{margin-top:auto;grid-template-columns:1fr 1fr;gap:5px}
+.fixed-main .work-links button{text-align:center;min-height:30px;padding:6px 4px;white-space:nowrap;font-size:11px;border:1px solid #e2e8f0}
+.fixed-main .work-side .work-name{white-space:normal}
+@media(max-height:505px){
+ .fixed-main #workspace{overflow:auto;scrollbar-gutter:stable}
+}
+@media(max-width:300px){
+ .fixed-main #workspace{overflow:auto;scrollbar-gutter:stable}
+ .fixed-main .work-tile span{white-space:normal}
+}
 `;
