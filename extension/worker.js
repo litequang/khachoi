@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth/web-extension';
 import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp, query, where, orderBy, documentId, limit, startAfter, runTransaction, increment } from 'firebase/firestore/lite';
+import {installHandoffWorker} from './handoffWorker.js';
 import { parseConversation, taskMatches, isOpenTask, normalizedName, makeTask } from '../src/lib/conversation.mjs';
 import {ACTIVE_STATUSES,SALE_STATUSES,canDesign,nextDesign,nextOrder,designOpenPatch,statusPatch,designTime,createdTime,waitingTime} from '../src/lib/workQueue.mjs';
 
@@ -418,3 +419,5 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
 });
 
 chrome.tabs.onRemoved?.addListener(async tabId=>{try{const all=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith('quickTask:flow:')&&k.endsWith(':'+tabId)));}catch{}});
+
+if(chrome.runtime.onConnect)installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation});

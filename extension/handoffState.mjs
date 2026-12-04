@@ -1,0 +1,19 @@
+export const handoffStages={WAITING_DEPOSIT:'deposit',WAITING_ORDER:'order'};
+export function handoffKey(row){return JSON.stringify([row.id,row.status,row.saleWaitingAt||0]);}
+export function reconcileHandoffs(previous,rows,uid){
+ const current=rows.filter(r=>r.createdByUid===uid&&handoffStages[r.status]).map(r=>({...r,key:handoffKey(r)}));
+ const before=new Set(previous?.known||[]),seen=new Set(previous?.seen||[]);
+ const known=current.map(r=>r.key);
+ // First installation establishes a baseline rather than celebrating old backlog.
+ if(!previous)for(const key of known)seen.add(key);
+ const next={known,seen:known.filter(key=>seen.has(key))};
+ const fresh=current.filter(r=>!seen.has(r.key));
+ const added=previous?fresh.filter(r=>!before.has(r.key)):[];
+ const summary={deposit:0,order:0,newDeposit:0,newOrder:0,items:fresh.map(r=>({id:r.id,key:r.key,status:r.status}))};
+ for(const r of current)summary[handoffStages[r.status]]++;
+ for(const r of fresh)summary[r.status==='WAITING_DEPOSIT'?'newDeposit':'newOrder']++;
+ return {state:next,summary,added:added.length};
+}
+export function acknowledgeHandoffs(state,keys){
+ const valid=new Set(state?.known||[]);return {...state,seen:[...new Set([...(state?.seen||[]),...keys.filter(k=>valid.has(k))])]};
+}

@@ -1,8 +1,8 @@
 import {send,statusLabel,icon} from './ui.js';
 import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
 import {planQuick,resolveQuickChoice,quickEligible} from './quickSelection.mjs';
-export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
- let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',account=null,conversationKey=null,pending=null,choiceId='',draftTaskId=null;
+export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHandoffSeen=()=>{}}){
+ let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',account=null,conversationKey=null,pending=null,choiceId='',draftTaskId=null,handoff=null;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const btn=(text,fn,cls='work-button')=>{const b=node('button',text,cls);b.type='button';b.disabled=busy;b.onclick=fn;return b;};
  const prefKey=()=> 'workPreferences:'+data?.user?.uid;
@@ -24,6 +24,14 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   }catch(e){onError(e.message);await reload();}
   finally{busy=false;render();}
  }
+ async function openHandoff(id){
+  if(busy||!['deposit','order'].includes(id))return;
+  const snapshot=handoff?.items?.filter(t=>t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER'))||[];
+  scope='mine';if(view==='direct'){pending=null;choiceId='';}view=id;
+  const ok=await reload(true);if(!ok||view!==id||scope!=='mine')return;
+  const ids=new Set((data?.rows||[]).filter(t=>t.createdByUid===data.user.uid&&t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER')).map(t=>t.id));
+  onHandoffSeen(snapshot.filter(t=>ids.has(t.id)).map(t=>t.key));
+ }
  function toggle(id){if(view==='direct'){pending=null;choiceId='';}view=view===id?'':id;render();}
  function render(){
   const focused=el.getRootNode()?.activeElement,restoreCode=focused?.getAttribute?.('aria-label')==='Mã đơn Sapo'&&el.contains(focused),caret=restoreCode?[focused.selectionStart,focused.selectionEnd]:null;
@@ -38,7 +46,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   const header=node('div',undefined,'work-header');header.append(node('strong','Tổng công việc'),node('strong',String(selected.length),'work-total'),btn('↻',()=>reload(true)));el.append(header);
   const scopes=node('div',undefined,'work-filter');
   for(const [k,l] of [['mine','Của tôi'],['all','Tất cả']])scopes.append(btn(l,()=>{scope=k;savePref();render();},'work-filter-button'+(scope===k?' selected':'')));el.append(scopes);
-  const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const b=btn('',()=>toggle(id),'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));tiles.append(b);}el.append(tiles);
+  const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const n=id==='deposit'?handoff?.newDeposit:id==='order'?handoff?.newOrder:0;const b=btn('',()=>{if(n&&view!==id)void openHandoff(id);else toggle(id);},'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));if(n){const fresh=node('small','+'+n+' mới','handoff-new');b.append(fresh);}tiles.append(b);}el.append(tiles);
   const flow=data.flow?.mode==='order'?data.flow:null;
   const directTasks=key?(ctx?.rows||[]).filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)&&(scope==='all'||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid)):[];
   const matching=!!flow?.id&&key===flow.key;
@@ -166,9 +174,9 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   }
   pane.append(node('small','Cũ nhất trước · Cache 60 giây','muted'));
  }
- async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;code='';draftTaskId=null;pending=null;choiceId='';conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';if(view==='direct'){view='';pending=null;choiceId='';}}render();}catch(e){if(n===request){onError(e.message);}}}
- function clear(){request++;data=null;account=null;view='';code='';conversationKey=null;pending=null;choiceId='';draftTaskId=null;render();}
- return {reload,clear,contextChanged:render};
+ async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;code='';draftTaskId=null;pending=null;choiceId='';conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';if(view==='direct'){view='';pending=null;choiceId='';}}render();return true;}catch(e){if(n===request){onError(e.message);}return false;}}
+ function clear(){request++;handoff=null;data=null;account=null;view='';code='';conversationKey=null;pending=null;choiceId='';draftTaskId=null;render();}
+ return {reload,clear,contextChanged:render,openHandoff,setHandoff(value){handoff=value;if(data?.user)render();}};
 }
 function renderConversation(el,rows,options){
  for(const t of rows){const row=document.createElement('div');row.className='task';row.dataset.taskId=t.id;const title=document.createElement('span');title.textContent=t.name;const status=document.createElement('small');status.textContent=statusLabel[t.status]||t.status;row.append(title,status);el.append(row);}

@@ -1,4 +1,4 @@
-export const defaults={floating:true,count:true,autoClose:true,position:null};
+export const defaults={floating:true,count:true,autoClose:true,position:null,handoffAnimation:true};
 export const statusLabel={DESIGNING:'Đang thiết kế',WAITING_DEPOSIT:'Chờ cọc',WAITING_ORDER:'Đợi lên đơn',SAPO_ORDERED:'Đã lên đơn',NO_ORDER:'Không đặt hàng'};
 const iconShapes={
  brand:'<path d="M21 11a8 8 0 0 1-8 8H6l-4 3V11a9 9 0 0 1 18-4"/><path d="M7 12c2 3 5 3 7 0M8 8h.01M14 8h.01M20 1v4M18 3h4"/>',
@@ -159,4 +159,13 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .fixed-main .action-order>small:first-child{display:none}
 .fixed-main.order-active .fixed-action>small{display:none}
 .ui-icon{width:16px;height:16px;display:block;flex:none}.brand-title{display:flex;align-items:center;gap:7px}.brand-title .ui-icon{width:23px;height:23px;color:#2563eb}.identity{display:flex;align-items:center;gap:6px;min-width:0}.identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.role-badge{width:16px;height:16px;flex:none;display:grid;place-items:center;border-radius:5px;background:#dbeafe;color:#1d4ed8}.role-badge .ui-icon{width:13px;height:13px}.role-DESIGNER{background:#f3e8ff;color:#7e22ce}.role-ADMIN{background:#fef3c7;color:#a16207}.work-links button{display:flex;align-items:center;justify-content:center;gap:5px}.work-links .ui-icon{width:14px;height:14px}
+
+.handoff-badges{display:flex;gap:3px;align-items:center;flex:none}.handoff-badge{min-width:22px;text-align:center;padding:3px 5px;border-radius:8px;font-size:11px;font-weight:800;line-height:16px;color:white}.handoff-badge.deposit{background:#b45309}.handoff-badge.order{background:#15803d}
+.handoff-notice{box-sizing:border-box;z-index:4;padding:12px;border:1px solid #dbe3ef;background:white;color:#1e293b;border-radius:16px;box-shadow:0 12px 36px #0f172a30;font:13px/1.35 system-ui,sans-serif;display:grid;gap:6px}
+.handoff-head{display:flex;gap:6px;align-items:center}.handoff-mascot{flex:none}.handoff-copy{display:grid;gap:4px;flex:1}.handoff-copy small,.handoff-item small{display:block;font-size:11px;color:#64748b}.handoff-close{padding:3px 8px;background:#f1f5f9;color:#64748b;align-self:flex-start}
+.handoff-item{display:flex;gap:8px;align-items:center;text-align:left;padding:8px;border:1px solid}.handoff-item span:nth-child(2){flex:1}.handoff-item.deposit{background:#fffbeb;border-color:#fde68a;color:#92400e}.handoff-item.order{background:#f0fdf4;border-color:#bbf7d0;color:#166534}.handoff-total{font-size:20px}.handoff-pict{font-size:21px}.handoff-later{font-size:12px;padding:6px;background:#f1f5f9;color:#475569}
+.handoff-new{position:absolute;top:2px;right:3px;font-size:9px;line-height:12px;color:inherit;background:#fff;border-radius:5px;padding:0 3px}.work-tile{position:relative}.work-tile:has(.handoff-new) strong{margin-top:5px}
+.handoff-animate .handoff-robot{animation:handoff-bob .8s ease-in-out 5;transform-box:fill-box;transform-origin:center}.handoff-animate .handoff-item.deposit .handoff-pict{animation:handoff-bob .7s ease-in-out 4}.handoff-animate .handoff-item.order .handoff-pict{animation:handoff-roll .9s ease-in-out 4}
+@keyframes handoff-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}@keyframes handoff-roll{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}
+@media(prefers-reduced-motion:reduce){.handoff-animate .handoff-robot,.handoff-animate .handoff-pict{animation:none!important}}
 `;

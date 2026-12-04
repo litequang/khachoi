@@ -1,17 +1,22 @@
 import { parseConversation } from '../src/lib/conversation.mjs';
 import { defaults,send,renderRows,openCount,css,decorateBrand,renderIdentity } from './ui.js';
 import {mountWorkspace,attachTaskActions} from './workspace.js';
+import {connectHandoffs} from './handoffClient.js';
+import {mountHandoffNotice} from './handoffNotice.js';
 const host=document.createElement('div');
 host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:2147483646;display:none';
 const root=host.attachShadow({mode:'closed'});
 const style=document.createElement('style');style.textContent=css;
 const wrap=document.createElement('div');
-wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span></button><section class="panel fixed-main no-create" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><div class="create-slot"><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form></div><div id="msg" role="status" class="work-toast" hidden></div><div id="workspace"></div><aside id="work-side" class="panel work-side" hidden></aside><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
+wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span><span id="handoff-badges" class="handoff-badges" hidden></span></button><div id="handoff-notice" class="handoff-notice" hidden></div><section class="panel fixed-main no-create" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><div class="create-slot"><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form></div><div id="msg" role="status" class="work-toast" hidden></div><div id="workspace"></div><aside id="work-side" class="panel work-side" hidden></aside><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
 decorateBrand(root.querySelector('.head strong'));
 let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,badgeExpiry=0,panelPosition=null;
-const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').click():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:()=>load(true)});
+const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').click():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:()=>load(true),onHandoffSeen:keys=>handoffs.seen(keys)});
+const notice=mountHandoffNotice($('handoff-notice'),$('handoff-badges'),{onOpen:async group=>{notice.dismiss();if($('panel').hidden){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place(true);await load();}await workspace.openHandoff(group);},motion:()=>settings.handoffAnimation!==false,onResize:()=>place()});
+const handoffs=connectHandoffs({enabled:()=>settings.floating&&chatPage(location.href),visible:()=>document.visibilityState==='visible'&&document.hasFocus(),onUpdate:(summary,animate)=>{notice.update(summary,animate&&$('panel').hidden);workspace.setHandoff(summary);}});
+document.addEventListener('visibilitychange',()=>handoffs.refresh());window.addEventListener('blur',()=>handoffs.refresh());window.addEventListener('pagehide',()=>handoffs.stop());
 function chatPage(raw){try{const u=new URL(raw);return /^\/admin\/apps\/socials?-channel\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(u.pathname);}catch{return false;}}
 function place(reposition=false) {
   if(settings.position) {
@@ -28,6 +33,7 @@ function place(reposition=false) {
   Object.assign($('panel').style,{position:'fixed',width:width+'px',height:height+'px',left:x+'px',top:Math.max(8,y)+'px',right:'auto',bottom:'auto',margin:'0',maxHeight:'none',overflow:'visible'});
   const side=$('work-side'),sw=Math.min(330,innerWidth-16);
   const sx=x>=sw+16?x-sw-8:x+width+sw+8<=innerWidth?x+width+8:x;
+  const n=$('handoff-notice'),nw=Math.min(290,innerWidth-16);Object.assign(n.style,{position:'fixed',width:nw+'px',left:Math.max(8,Math.min(r.right-nw,innerWidth-nw-8))+'px',bottom:Math.max(8,innerHeight-r.top+8)+'px'});if(r.top<255){n.style.bottom='auto';n.style.top=Math.min(r.bottom+8,Math.max(8,innerHeight-260))+'px';}else n.style.top='auto';
   Object.assign(side.style,{position:'fixed',left:sx+'px',top:Math.max(8,y)+'px',width:(sx===x?width:sw)+'px',height:height+'px'});
 }
 let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('msg').textContent=value;$('msg').className='work-toast '+(error?'error':'notice');$('msg').hidden=!value;if(value)toastTimer=setTimeout(()=>{$('msg').hidden=true;},4500);}
@@ -66,16 +72,16 @@ function check() {
   if(badgeExpiry&&Date.now()>=badgeExpiry){$('count').hidden=true;badgeExpiry=0;}
   if(!host.isConnected) document.documentElement.append(host);
   if(url!==location.href) {
-    url=location.href;const c=parseConversation(url);const next=c?.conversationKey||'';
+    url=location.href;handoffs.refresh();const c=parseConversation(url);const next=c?.conversationKey||'';
     if(key!==next){const wasOpen=!$('panel').hidden,position=panelPosition;key=next;epoch++;clear();if(wasOpen)panelPosition=position;workspace.contextChanged();if(settings.floating&&chatPage(url)){host.style.display='block';place();if(wasOpen){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');message('Đang tải hội thoại…');void load();}else if(key)void badge();}}
   }
   host.style.display=chatPage(url)&&settings.floating?'block':'none';
 }
-chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key&&settings.floating){void badge();void resume();}});
-chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.workRevision&&!$('panel').hidden){void workspace.reload();}if(area==='local'&&changes.authRevision){epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();$('count').hidden=true;if(key&&settings.floating)void badge();}});
+chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();handoffs.refresh();if(key&&settings.floating){void badge();void resume();}});
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.workRevision&&!$('panel').hidden){void workspace.reload();}if(area==='local'&&changes.authRevision){notice.update(null,false);workspace.setHandoff(null);handoffs.refresh();epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();handoffs.refresh();$('count').hidden=true;if(key&&settings.floating)void badge();}});
 setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',()=>place(true));
-window.addEventListener('focus',()=>{check();if(!settings.floating||!chatPage(location.href))return;if($('panel').hidden){if(key)void badge();}else{void load();void workspace.reload();}});
-$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if(!$('panel').hidden){place();historyRows=[];historyCursor=null;historyLoaded=false;void load();void workspace.reload();if(key)$('name').focus();}};
+window.addEventListener('focus',()=>{check();handoffs.refresh();if(!settings.floating||!chatPage(location.href))return;if($('panel').hidden){if(key)void badge();}else{void load();void workspace.reload();}});
+$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if(!$('panel').hidden){notice.dismiss();place();historyRows=[];historyCursor=null;historyLoaded=false;void load();void workspace.reload();if(key)$('name').focus();}};
 $('close').onclick=closePanel;
 $('login').onclick=()=>send({type:'OPEN_LOGIN'}).catch(e=>message(e.message,true));
 $('refresh').onclick=()=>{historyRows=[];historyCursor=null;historyLoaded=false;void load(true);void workspace.reload(true);};
