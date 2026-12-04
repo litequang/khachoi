@@ -39,8 +39,8 @@ Hai shop hiện được cấp quyền: tui-giay-banh-mi-ha-noi.mysapo.net và i
 - Cập nhật lockfile bằng các bản vá tương thích; override `@grpc/grpc-js ~1.13.6` vì Firebase Node dependency còn ghim nhánh 1.9. Không hạ Firebase SDK. `npm audit`: 0 lỗ hổng tại thời điểm kiểm tra.
 - `npm run test:extension`: 21/21; `npm run test:rules`: 11/11 trên Auth + Firestore emulator, project `demo-khachoi-review`; `npm run test:smoke`: 2/2, gồm production web bundle/Login/bảo vệ route và Chromium MV3 đăng nhập/tạo task/cache/logout với Firebase giả lập và DNS ngoài bị chặn. `npm run lint`, `npm run build`, `npm run build:extension` đều đạt. Web còn cảnh báo chunk lớn hơn 500 kB; không phải lỗi build.
 - Hai composite indexes trong `firestore.indexes.json` khớp query task đang xử lý và lịch sử. Lịch sử dùng `conversationSortMs DESC, __name__ DESC`; Firestore tự thêm `__name__` cùng chiều field cuối.
-- Sau khi người dùng đăng nhập lại Firebase CLI, đã kiểm tra production bằng thao tác chỉ đọc ngày 04/12/2026: project `khachoi`, database `(default)` hiện có **0 composite indexes**, chưa có hai index của extension. Rules release `cloud.firestore` đang dùng ruleset `79f3388c-b91d-4c02-8089-5729aca22c67`, cập nhật lần cuối 26/08/2026. Bản này chưa có quyền cho `system/conversationIndexV1`; extension sẽ chưa qua được bước kiểm tra chuẩn hóa. Chưa triển khai bất kỳ index/rules/hosting nào.
-- Rules production còn cho tài khoản đã xác thực nhưng thiếu hồ sơ tự ghi hồ sơ của mình mà không kiểm tra role/active. Rules trong nhánh đã loại bỏ quyền tự cấp này: ADMIN đang hoạt động phải cấp/khôi phục hồ sơ. Bản production cũng chưa kiểm tra creator/origin/status/time khi tạo task như Rules mới. Kết quả kiểm thử Rules mới là từ emulator; cần triển khai bản đã nghiệm thu sau khi được duyệt.
+- Trước lần triển khai được duyệt bên dưới, đã kiểm tra production bằng thao tác chỉ đọc ngày 04/12/2026: project `khachoi`, database `(default)` có **0 composite indexes**, chưa có hai index của extension. Rules release `cloud.firestore` dùng ruleset `79f3388c-b91d-4c02-8089-5729aca22c67`, cập nhật lần cuối 26/08/2026. Bản cũ chưa có quyền cho `system/conversationIndexV1`.
+- Rules production trước deploy còn cho tài khoản đã xác thực nhưng thiếu hồ sơ tự ghi hồ sơ của mình mà không kiểm tra role/active. Rules mới loại bỏ quyền tự cấp này: ADMIN đang hoạt động phải cấp/khôi phục hồ sơ. Bản cũ cũng chưa kiểm tra creator/origin/status/time khi tạo task như Rules mới.
 - Không thêm full scan hay polling tasks. Test worker đếm request để xác nhận badge chỉ dùng session cache, CONTEXT lặp trong TTL không query lại, gộp request đồng thời, lịch sử limit 20/cursor, không fallback scan khi chưa chuẩn hóa. **Giới hạn cũ:** Analytics vẫn subscribe toàn bộ tasks khi mở trang; export backup cũng đọc toàn bộ khi bấm. Dashboard subscribe task mở và nhóm kết thúc đang xem; chưa có server pagination cho Dashboard. Không dùng các luồng đó để đo quota riêng của extension.
 
 Chạy lại kiểm thử trên Node 22 và Java 21, dùng Firebase CLI đã cài:
@@ -56,7 +56,15 @@ npm run test:smoke
 ```
 `test:rules` từ chối chạy nếu không trỏ đúng hai emulator local. Không đọc `.env` trong tests Firebase. Smoke Chromium dùng trình duyệt/profile riêng, không dùng phiên Chrome/Edge cá nhân. Kiểm thử trên Sapo và tài khoản production thực vẫn cần người dùng duyệt riêng.
 
-## Merge và triển khai — chỉ thực hiện sau khi người dùng duyệt
+## Triển khai đã hoàn tất ngày 04/12/2026
+- Người dùng đã duyệt merge/deploy. Nhánh feature được merge fast-forward và push lên `main`; mã nguồn triển khai ở commit `1f2865c` (bỏ hàm Rules không dùng, hết cảnh báo biên dịch Rules). Thay đổi local cũ vẫn giữ trong stash và thư mục backup.
+- Đã chạy lại `npm ci`, extension 21/21, Auth/Firestore emulator 11/11, Chromium smoke 2/2, lint và hai build. Audit 0 lỗ hổng. ZIP có 6 file khớp bản extension build lại trên main.
+- Đã tạo hai composite indexes, chờ và xác nhận cả hai **READY**, rồi deploy Rules + Hosting cho project `khachoi`. Không dùng force, không xóa index/task và không chạy chuẩn hóa dữ liệu thật.
+- Hosting phát hành lúc **09:11 ngày 04/12/2026 (giờ Việt Nam)**, URL [khachoi.web.app](https://khachoi.web.app), version `sites/khachoi/versions/96d9645b88413129`. Phiên bản trước là `sites/khachoi/versions/0cb7bf709c3a02e3`.
+- Rules production sau deploy dùng ruleset `fd5c8324-03e4-4b6d-9bb7-748cf8beb038`; đã tải lại và so khớp với source. HTML, JS `index-CnujntVA.js` và CSS `index-BuCtMyS8.css` trên Hosting khớp build local. Chromium mở web thật hiển thị Login, bảo vệ route admin khi chưa đăng nhập và không có lỗi JavaScript; không gọi Auth/Firestore production trong bước kiểm tra UI này.
+- Web mới đã lên production. Extension vẫn cần **duyệt riêng cho chuẩn hóa task cũ**, backup trước, chạy từng lô 150 và hoàn tất marker `conversationIndexV1.complete` trước khi dùng truy vấn hội thoại.
+
+## Quy trình merge và triển khai lần sau — chỉ thực hiện sau khi người dùng duyệt
 1. Kiểm tra diff nhánh và nghiệm thu trên tài khoản test/hai shop. Tạo PR từ `feat/khachoi-sapo-extension` sang `main`; merge sau duyệt. Không áp dụng stash local của main vào PR này.
 2. Tại checkout sạch của `main`: `git pull --ff-only`, `npm ci`, chạy lại các kiểm tra trên và build bằng config Firebase `khachoi`. Backup dữ liệu trước mọi thao tác chuẩn hóa/restore. Repo hiện không có `.firebaserc`; luôn truyền project rõ ràng.
 3. Sau khi được phép triển khai, chạy lần lượt:
