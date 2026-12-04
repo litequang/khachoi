@@ -1,6 +1,7 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
 ## Bản 1.3.5 – SALE hỗ trợ lên đơn và icon
+- Mã `745c040` đã merge/push main và nhánh quick-actions. Đã deploy riêng Rules lên project `khachoi`, ruleset `244f8382-454c-4921-8da3-58b8d1ed5dea` tải lại khớp source; hai index vẫn READY, không deploy Hosting. ZIP 98.761 byte, 6 file khớp build, SHA256 `9D151EBCB9ECA32EF7C54DD8AC4909A437EBAB6F44700A819DD3FA73342B199A`.
 - Người dùng đã yêu cầu SALE được lên đơn hộ khi chọn **Tất cả**; **Của tôi** chỉ lọc/chọn task do chính tài khoản tạo. Áp dụng cả hàng đợi và thao tác ngay trong hội thoại; gửi scope rõ ràng và giữ scope lúc nhận đơn đến khi hoàn tất/bỏ qua. Không thay đổi người tạo task hay lượt xử lý thiết kế. SALE vẫn không có các nút Đợi cọc/Đợi lên đơn của DESIGNER/ADMIN.
 - Rules cho SALE đang hoạt động giữ chỗ task đang mở của người khác. Giữ nguyên ba role hợp lệ, UID/token của lease, thời hạn, transaction chống tranh đơn, kiểm tra key/status trước khi lưu; không cấp quyền quản trị hoặc sửa người tạo. Của tôi/Tất cả là bộ lọc công việc; không phải ranh giới phân quyền đọc dữ liệu.
 - Icon SVG nội bộ: Danh sách Task, Lịch sử, tiêu đề Khách Ơi và badge vai trò thay cho nhãn role bằng chữ, có tooltip/nhãn trợ năng. Không thêm thư viện hoặc tải icon từ mạng; giữ kích thước bảng và nút nổi.
