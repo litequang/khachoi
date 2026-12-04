@@ -6,9 +6,9 @@ import {resolve,join} from 'node:path';
 import {build} from 'vite';
 import {chromium} from 'playwright';
 
-// Two disposable Chrome profiles and local Firebase only. Never load the user's
+// Three disposable Chrome profiles and local Firebase only. Never load the user's
 // Chrome profile, production credentials or production task data.
-test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switch, preview and diagnostics (emulator)', {timeout:90000},async()=>{
+test('one SALE and two DESIGNER MV3 sessions: shared new tasks, direct open and unchanged sale handoffs (emulator)', {timeout:90000},async()=>{
  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8085');
  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9095');
  const project='demo-khachoi-review',password='emulator-password-123',stamp=Date.now();
@@ -51,7 +51,7 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
    assert.ok((await popup.locator('#handoffPreviewPanel .handoff-copy strong').textContent()).includes(user.displayName.split(' ').at(-1)));
    await popup.locator('#handoffPreviewPanel .handoff-close').click();
    await popup.locator('details summary').click();
-   await context.route('https://'+host+'/**',r=>r.fulfill({contentType:'text/html',body:'<html><body>Isolated Sapo fixture</body></html>'}));
+   for(const tenant of ['in-dongduong.mysapogo.com','tui-giay-banh-mi-ha-noi.mysapo.net'])await context.route('https://'+tenant+'/**',r=>r.fulfill({contentType:'text/html',body:'<html><body>Isolated Sapo fixture</body></html>'}));
    const sapo=await context.newPage(),url=`https://${host}/admin/apps/${host.endsWith('.mysapo.net')?'social-channel/social':'socials-channel/facebook'}/all?conversationId=realtime-${stamp}`;
    await sapo.goto(url);
    await sapo.locator('#toggle').waitFor();
@@ -76,9 +76,22 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
   await d2.sapo.locator('.handoff-badge.design').waitFor({state:'attached'});
   await d.sapo.locator('#handoff-notice').waitFor({state:'visible'});
   assert.ok((await d.sapo.locator('.handoff-copy strong').textContent()).includes('Hùng'));
+  await d2.sapo.locator('#handoff-notice').waitFor({state:'visible'});
+  assert.ok((await d2.sapo.locator('.handoff-copy strong').textContent()).includes('Minh'));
+  for(const session of [d,d2]){
+   assert.equal(await session.sapo.locator('.handoff-badge.design').textContent(),'1');
+   const {diagnostics}=await session.send({type:'HANDOFF_DIAGNOSTICS'});
+   assert.equal(diagnostics.listenerRole,'DESIGNER');assert.equal(diagnostics.status,'ready');assert.ok(diagnostics.lastServerSnapshotAt>0);assert.equal(diagnostics.unread,1);
+  }
+  const openedPage=d.context.waitForEvent('page');
   await d.sapo.locator('.handoff-design-next').click();
+  const opened=await openedPage;await opened.waitForURL(s.url);await opened.locator('#toggle').waitFor();
   await d.sapo.locator('.handoff-badge.design').waitFor({state:'hidden'});
   await d2.sapo.locator('.handoff-badge.design').waitFor({state:'detached'});
+  for(const session of [d,d2])assert.equal((await session.send({type:'HANDOFF_DIAGNOSTICS'})).diagnostics.unread,0);
+  const openedTask=await fetch(`http://127.0.0.1:8085/v1/projects/${project}/databases/(default)/documents/tasks/${id}`,{headers:{Authorization:'Bearer owner'}});
+  assert.equal(openedTask.ok,true);const {fields}=await openedTask.json();
+  assert.equal(fields.linkClickCount.integerValue,'1');assert.equal(fields.updatedByUid.stringValue,designer.uid);assert.equal(fields.createdByUid.stringValue,sale.uid);assert.equal(fields.status.stringValue,'DESIGNING');assert.ok(fields.lastDesignOpenedAt.timestampValue);
   await s.sapo.bringToFront();
   let receive=s.sapo;
   for(const [status,group,previous,mode] of [['WAITING_DEPOSIT','deposit','DESIGNING','closed'],['WAITING_ORDER','order','WAITING_DEPOSIT','open'],['WAITING_DEPOSIT','deposit','WAITING_ORDER','hidden'],['WAITING_ORDER','order','WAITING_DEPOSIT','switch']]){
