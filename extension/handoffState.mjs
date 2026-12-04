@@ -8,7 +8,8 @@ export function reconcileHandoffs(previous,rows,uid){
  if(!previous)for(const key of known)seen.add(key);
  // A Sale's own transition is not a new handoff notification.
  for(const r of current)if(!before.has(r.key)&&r.updatedByUid===uid)seen.add(r.key);
- const next={known,seen:known.filter(key=>seen.has(key))};
+ const announced=new Set(previous?.announced||[]);
+ const next={known,seen:known.filter(key=>seen.has(key)),announced:known.filter(key=>announced.has(key))};
  const fresh=current.filter(r=>!seen.has(r.key));
  const added=previous?fresh.filter(r=>!before.has(r.key)):[];
  const summary={deposit:0,order:0,newDeposit:0,newOrder:0,items:fresh.map(r=>({id:r.id,key:r.key,status:r.status}))};
@@ -18,4 +19,13 @@ export function reconcileHandoffs(previous,rows,uid){
 }
 export function acknowledgeHandoffs(state,keys){
  const valid=new Set(state?.known||[]);return {...state,seen:[...new Set([...(state?.seen||[]),...keys.filter(k=>valid.has(k))])]};
+}
+
+export function unannouncedHandoffs(state,summary){
+ const announced=new Set(state?.announced||[]);
+ return (summary?.items||[]).map(t=>t.key).filter(k=>!announced.has(k));
+}
+export function markHandoffsAnnounced(state,keys){
+ const valid=new Set(state?.known||[]);
+ return {...state,announced:[...new Set([...(state?.announced||[]),...keys.filter(k=>valid.has(k))])]};
 }

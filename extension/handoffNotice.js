@@ -30,6 +30,6 @@ export function mountHandoffNotice(el,badges,{onOpen,motion,onResize}){
   const oldName=data?.displayName;data=summary;
   if(animate&&summary&&handoffGroup(summary)){phrase=pick(summary,summary.displayName);shown=true;clearTimeout(timer);timer=setTimeout(dismiss,5000);el.classList.toggle('handoff-animate',motion());}
   else if(shown&&summary&&handoffGroup(summary)&&(phrase?.group!==handoffGroup(summary)||oldName!==summary.displayName)){phrase=pick(summary,summary.displayName);}
-  render();onResize?.();
+  render();onResize?.();return shown&&!el.hidden;
  }};
 }

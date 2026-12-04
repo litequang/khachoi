@@ -177,4 +177,6 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .handoff-animate .handoff-prop.theme-bell,.handoff-animate .handoff-prop.theme-flag{animation:handoff-wave .7s ease-in-out 4}
 @keyframes handoff-wave{0%,100%{transform:rotate(0deg)}25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
 @media(prefers-reduced-motion:reduce){.handoff-animate .handoff-prop{animation:none!important}}
+
+.handoff-notice{z-index:20;max-height:calc(100vh - 16px);overflow:auto}.handoff-notice .handoff-copy{min-width:0}
 `;

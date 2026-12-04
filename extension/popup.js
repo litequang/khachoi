@@ -1,5 +1,6 @@
 import { defaults,send,renderRows,css,decorateBrand,renderIdentity } from './ui.js';
 import {mountWorkspace,attachTaskActions} from './workspace.js';
+import {mountHandoffNotice} from './handoffNotice.js';
 const style=document.createElement('style');style.textContent=css+'body{margin:0;padding:8px;background:#f1f5f9;min-width:350px}main.panel{margin:auto;box-shadow:none}hr{border:0;border-top:1px solid #e2e8f0;margin:14px 0}summary{cursor:pointer}#create{display:flex;align-items:center;gap:5px}#create input{flex:1;min-width:0;margin:0}#create button{width:auto;white-space:nowrap}';document.head.append(style);
 const $=id=>document.getElementById(id);let data=null,settings={...defaults},busy=false,dup='',historyRows=[],historyCursor=null,historyLoaded=false;
 decorateBrand(document.querySelector('.head strong'));
@@ -14,4 +15,6 @@ $('create').onsubmit=async e=>{e.preventDefault();if(busy||!data?.conversation)r
 $('history').onclick=async()=>{if(busy||!data?.conversation)return;busy=true;$('history').disabled=true;try{const d=await send({type:'HISTORY',tabId:data.tabId,key:data.conversation.conversationKey,cursor:historyCursor});historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;render(data);if(!historyRows.length)msg('Chưa có lịch sử đã hoàn thành.');workspace.contextChanged();}catch(e){msg(e.message,true);}finally{busy=false;$('history').disabled=false;}};
 $('refresh').onclick=()=>{void load(true);void workspace.reload(true);};
 async function init(){const r=await chrome.storage.local.get('settings');settings={...defaults,...r.settings};for(const key of ['floating','count','autoClose','handoffAnimation']){$(key).checked=settings[key];$(key).onchange=async()=>{const latest=await chrome.storage.local.get('settings');settings={...defaults,...latest.settings,[key]:$(key).checked};await chrome.storage.local.set({settings});};}$('reset').onclick=async()=>{const latest=await chrome.storage.local.get('settings');settings={...defaults,...latest.settings,position:null};await chrome.storage.local.set({settings});msg('Đã khôi phục vị trí.');};await load();await workspace.reload();}
+const preview=mountHandoffNotice($('handoffPreviewPanel'),$('handoffPreviewBadges'),{motion:()=>settings.handoffAnimation!==false,onOpen:()=>preview.dismiss()});
+$('handoffPreview').onclick=()=>{preview.update({displayName:data?.user?.name||'Sale',deposit:3,order:5,newDeposit:2,newOrder:1,items:[]},true);};
 void init();

@@ -167,3 +167,6 @@ One realtime Firestore query per logged-in SALE browser, scoped to creator UID a
 
 ## 1.4.1 — Personalized notification copy
 36 Vietnamese messages, 12 each for deposit, order and mixed unread groups. Last word of existing profile display name (fallback Sale), shuffle bag avoids repetition within each group cycle. Copy changes only on new alert or group/name change, not on every repaint. Robot accessories follow 10 playful themes, respect animation preference/reduced motion. No additional Firestore query, rules, or index changes beyond 1.4.0. Production build still requires existing Firebase configuration.
+
+## 1.4.2 — Reliable alert delivery
+Do not consume an alert just because no Sapo tab is visible. Persist delivered event keys separately from read state; send to one visible tab, prefer focused, retry until client confirms display. Opening the work panel no longer suppresses notice; place beside panel if possible. First-install existing backlog remains silent; new handoffs only. Floating subtitle reports listener error and tooltip code. Popup settings has a local preview (not a real notification). Same scoped listener and index; no new Firestore queries for this fix. Real production two-machine verification remains required.

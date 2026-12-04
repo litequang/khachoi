@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reconcileHandoffs,acknowledgeHandoffs,handoffKey} from './handoffState.mjs';
+import {reconcileHandoffs,acknowledgeHandoffs,handoffKey,unannouncedHandoffs,markHandoffsAnnounced} from './handoffState.mjs';
 const row=(id,status,stamp=1,uid='sale')=>({id,status,saleWaitingAt:stamp,createdByUid:uid});
 test('initial backlog is silent and other employees are excluded',()=>{
  const r=reconcileHandoffs(null,[row('a','WAITING_DEPOSIT'),row('b','WAITING_ORDER',1,'other')],'sale');
@@ -25,3 +25,16 @@ test('acknowledging one group preserves other unread; new event for same task st
 });
 
 test('own status change updates counts without an alert',()=>{const r=reconcileHandoffs({known:[],seen:[]},[{...row('a','WAITING_ORDER'),updatedByUid:'sale'}],'sale');assert.equal(r.summary.order,1);assert.equal(r.summary.newOrder,0);assert.equal(r.added,0);});
+
+test('unseen alerts remain deliverable until shown, even across worker restart',()=>{
+ const rows=[row('a','WAITING_DEPOSIT'),row('b','WAITING_ORDER')];
+ const initial=reconcileHandoffs({known:[],seen:[]},rows,'sale');
+ const resumed=reconcileHandoffs(initial.state,rows,'sale');
+ assert.equal(unannouncedHandoffs(resumed.state,resumed.summary).length,2);
+ const delivered=markHandoffsAnnounced(resumed.state,[handoffKey(rows[0])]);
+ const next=reconcileHandoffs(delivered,rows,'sale');
+ assert.equal(next.summary.newDeposit,1);
+ assert.equal(unannouncedHandoffs(next.state,next.summary).length,1);
+ const moved=reconcileHandoffs(delivered,[row('a','WAITING_ORDER',2)],'sale');
+ assert.equal(unannouncedHandoffs(moved.state,moved.summary).length,1);
+});
