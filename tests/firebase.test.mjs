@@ -2,10 +2,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, documentId, limit, startAfter, serverTimestamp, writeBatch, terminate, Timestamp } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, documentId, limit, startAfter, serverTimestamp, writeBatch, terminate, Timestamp, runTransaction, increment } from 'firebase/firestore';
 import { loginWithProfile } from '../src/lib/login.mjs';
 import { makeTask, conversationPatch } from '../src/lib/conversation.mjs';
 import { restoreTaskData } from '../src/lib/backup.mjs';
+import { designOpenPatch, statusPatch } from '../src/lib/workQueue.mjs';
 
 // Hard stop if run outside the isolated local demo project. Never use .env.
 assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8085', 'Start firebase.emulator.json first');
@@ -176,4 +177,43 @@ test('ADMIN restores historical ownership/status and native Timestamp with recom
   assert.equal(stored.createdAt.nanoseconds, 123456000);
   assert.equal(stored.createdByUid, 'old-owner');
   assert.equal(stored.custom, 'keep');
+});
+
+test('DESIGNER inherits SALE handoffs including WAITING_ORDER without changing the design clock', async () => {
+  for (const name of ['sale', 'designer', 'admin']) {
+    const c = clients[name], user = { uid: c.uid, role: name.toUpperCase(), active: true };
+    const ref = doc(c.db, 'tasks', `workflow-${name}`);
+    await setDoc(ref, makeTask('Workflow', url, user, serverTimestamp(), 'EXTENSION'));
+    for (const status of ['WAITING_DEPOSIT', 'WAITING_ORDER', 'WAITING_DEPOSIT', 'SAPO_ORDERED']) {
+      await runTransaction(c.db, async tx => {
+        const task = (await tx.get(ref)).data();
+        tx.update(ref, statusPatch(task, status, 'SO-1', user, serverTimestamp()));
+      });
+      const task = (await getDoc(ref)).data();
+      assert.equal(task.status, status, name);
+      assert.equal(task.linkClickCount, 0);
+      assert.equal(task.lastDesignOpenedAt, undefined);
+      assert.ok(task.saleWaitingAt instanceof Timestamp);
+    }
+    if (name !== 'admin') {
+      await denied(updateDoc(ref, { status: 'WAITING_ORDER', saleWaitingAt: Timestamp.fromMillis(1), updatedAt: serverTimestamp(), updatedByUid: c.uid }));
+      await denied(updateDoc(ref, { lastDesignOpenedAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedByUid: c.uid }));
+    }
+  }
+});
+
+test('DESIGNER design-open transactions support missing/null legacy counters and validate timestamps', async () => {
+  const c = clients.designer, user = { uid: c.uid, role: 'DESIGNER', active: true };
+  for (const [id, extra] of [['missing-counter', {}], ['null-counter', { linkClickCount: null }], ['normal-counter', { linkClickCount: 3 }]]) {
+    await seed(`tasks/${id}`, { name: id, url, status: 'DESIGNING', createdByUid: 'old-owner', ...extra });
+    const ref = doc(c.db, 'tasks', id);
+    await runTransaction(c.db, async tx => { await tx.get(ref); tx.update(ref, designOpenPatch(user, serverTimestamp(), increment)); });
+    const task = (await getDoc(ref)).data();
+    assert.equal(task.linkClickCount, id === 'normal-counter' ? 4 : 1);
+    assert.ok(task.lastDesignOpenedAt instanceof Timestamp);
+    assert.equal(task.updatedByUid, c.uid);
+    await denied(updateDoc(ref, { ...designOpenPatch(user, serverTimestamp(), increment), lastDesignOpenedAt: Timestamp.fromMillis(1) }));
+    await denied(updateDoc(ref, { ...designOpenPatch(user, serverTimestamp(), increment), linkClickCount: 100 }));
+    await denied(updateDoc(doc(clients.sale.db, 'tasks', id), { ...designOpenPatch({ ...user, uid: clients.sale.uid }, serverTimestamp(), increment), updatedByUid: clients.sale.uid }));
+  }
 });

@@ -37,8 +37,8 @@ test('floating button has an icon, opens accessibly and stays inside the viewpor
       Element.prototype.attachShadow = function(options) { const root = attach.call(this, options); globalThis.__floatingRoot = root; return root; };
       globalThis.__uiCalls = [];
       const listeners = [];
-      let settings = {};
-      const conversation = { conversationId: 'ui', conversationKey: 'in-dongduong.mysapogo.com:ui', tenant: 'in-dongduong.mysapogo.com' };
+      let settings = { autoClose: false };
+      globalThis.__uiMessages = [];
       globalThis.chrome = {
         storage: {
           local: { get: async () => ({ settings }), set: async value => { settings = value.settings; for (const fn of listeners) fn({ settings: { newValue: settings } }, 'local'); } },
@@ -46,8 +46,11 @@ test('floating button has an icon, opens accessibly and stays inside the viewpor
         },
         runtime: { sendMessage: async message => {
           __uiCalls.push(message.type);
-          return { ok: true, conversation, user: { name: 'Thiết kế', role: 'DESIGNER' }, count: 3, expiresAt: Date.now() + 60000,
-            rows: Array.from({ length: 3 }, (_, i) => ({ id: 'ui-' + i, name: 'Task ' + i, status: 'DESIGNING' })) };
+          __uiMessages.push(message);
+          const id = new URL(location.href).searchParams.get('conversationId');
+          const conversation = id ? { conversationId: id, conversationKey: 'in-dongduong.mysapogo.com:' + id, tenant: 'in-dongduong.mysapogo.com' } : null;
+          return { ok: true, created: message.type === 'CREATE', conversation, user: { uid: 'ui-user', name: 'Thiết kế', role: 'DESIGNER' }, count: 3, expiresAt: Date.now() + 60000,
+            rows: Array.from({ length: 3 }, (_, i) => ({ id: id + '-' + i, name: 'Task ' + id + ' ' + i, url: location.href, status: 'DESIGNING' })) };
         } }
       };
     });
@@ -68,6 +71,26 @@ test('floating button has an icon, opens accessibly and stays inside the viewpor
     await page.mouse.click(details.x + details.width / 2, details.y + details.height / 2);
     await page.waitForFunction(() => !__floatingRoot.getElementById('panel').hidden);
     assert.equal(await page.evaluate(() => __floatingRoot.getElementById('toggle').getAttribute('aria-expanded')), 'true');
+    for (const id of ['spa-b', 'spa-c', 'spa-d']) {
+      await page.evaluate(id => history.pushState(null, '', '?conversationId=' + id), id);
+      await page.waitForFunction(id => __floatingRoot.getElementById('rows').textContent.includes('Task ' + id), id);
+      assert.equal(await page.evaluate(() => __floatingRoot.getElementById('form').hidden), false);
+    }
+    assert.equal(await page.evaluate(() => __uiCalls.filter(type => type === 'WORK').length), 1, 'SPA switching must not requery the global queue');
+    await page.evaluate(() => {
+      __floatingRoot.getElementById('name').value = 'Stale draft';
+      history.pushState(null, '', '?conversationId=spa-final');
+      __floatingRoot.getElementById('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    assert.equal(await page.evaluate(() => __uiCalls.filter(type => type === 'CREATE').length), 0);
+    await page.waitForFunction(() => __floatingRoot.getElementById('rows').textContent.includes('Task spa-final'));
+    await page.evaluate(() => {
+      __floatingRoot.getElementById('name').value = 'Fresh draft';
+      __floatingRoot.getElementById('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await page.waitForFunction(() => __floatingRoot.getElementById('msg').textContent.includes('Đã tạo task'));
+    assert.equal(await page.evaluate(() => __uiMessages.findLast(m => m.type === 'CREATE').key), 'in-dongduong.mysapogo.com:spa-final');
+    const readsBeforeDrag = await page.evaluate(() => __uiCalls.filter(type => type === 'CONTEXT').length);
     await page.evaluate(() => __floatingRoot.getElementById('close').click());
     assert.equal(await page.evaluate(() => __floatingRoot.getElementById('toggle').getAttribute('aria-expanded')), 'false');
     await page.mouse.move(details.x + 20, details.y + 20);
@@ -76,7 +99,7 @@ test('floating button has an icon, opens accessibly and stays inside the viewpor
     await page.mouse.up();
     await page.setViewportSize({ width: 320, height: 480 });
     await page.waitForFunction(() => { const r = __floatingRoot.getElementById('toggle').getBoundingClientRect(); return r.left >= 8 && r.right <= 312 && r.top >= 8 && r.bottom <= 472; });
-    assert.equal(await page.evaluate(() => __uiCalls.filter(type => type === 'CONTEXT').length), 1);
+    assert.equal(await page.evaluate(() => __uiCalls.filter(type => type === 'CONTEXT').length), readsBeforeDrag);
     assert.equal(await page.evaluate(() => __floatingRoot.getElementById('panel').hidden), true);
   } finally { await browser.close(); }
 });
@@ -95,6 +118,7 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
     await worker.evaluate(role => {
       globalThis.__calls = [];
       globalThis.__role = role;
+      globalThis.__taskDocs = {};
       const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
       const jwt = () => {
         const encode = x => btoa(JSON.stringify(x)).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_');
@@ -111,11 +135,33 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
         if (requestUrl.pathname.includes('accounts:lookup')) return json({ users: [{ localId: 'demo-user', email: __role.toLowerCase() + '@task.local', emailVerified: true, providerUserInfo: [] }] });
         if (requestUrl.pathname.endsWith(':batchGet')) {
           const name = body.documents[0];
+          if (name.includes('/tasks/')) return json(__taskDocs[name] ? [{ found: __taskDocs[name], readTime: '2026-01-01T00:00:00Z' }] : [{ missing: name, readTime: '2026-01-01T00:00:00Z' }]);
           const fields = name.includes('/users/') ? { active: { booleanValue: true }, role: { stringValue: __role }, displayName: { stringValue: 'Smoke ' + __role } } : { complete: { booleanValue: true } };
           return json([{ found: { name, fields, createTime: '2026-01-01T00:00:00Z', updateTime: '2026-01-01T00:00:00Z' }, readTime: '2026-01-01T00:00:00Z' }]);
         }
-        if (requestUrl.pathname.endsWith(':runQuery')) return json([{ readTime: '2026-01-01T00:00:00Z' }]);
-        if (requestUrl.pathname.endsWith(':commit')) return json({ writeResults: body.writes.map(() => ({ updateTime: '2026-01-01T00:00:00Z', transformResults: [{ timestampValue: '2026-01-01T00:00:00Z' }, { timestampValue: '2026-01-01T00:00:00Z' }] })), commitTime: '2026-01-01T00:00:00Z' });
+        if (requestUrl.pathname.endsWith(':beginTransaction')) return json({ transaction: 'dGVzdA==' });
+        if (requestUrl.pathname.endsWith(':runQuery')) {
+          const matches = (document, where) => {
+            if (where.compositeFilter) return where.compositeFilter.filters.every(f => matches(document, f));
+            const f = where.fieldFilter, value = document.fields[f.field.fieldPath];
+            if (f.op === 'EQUAL') return JSON.stringify(value) === JSON.stringify(f.value);
+            if (f.op === 'IN') return f.value.arrayValue.values.some(v => JSON.stringify(v) === JSON.stringify(value));
+            throw Error('Unexpected query filter');
+          };
+          if (!body.structuredQuery.where) throw Error('Unscoped task query forbidden');
+          const rows = Object.values(__taskDocs).filter(d => matches(d, body.structuredQuery.where));
+          return json(rows.length ? rows.map(document => ({ document, readTime: '2026-01-01T00:00:00Z' })) : [{ readTime: '2026-01-01T00:00:00Z' }]);
+        }
+        if (requestUrl.pathname.endsWith(':commit')) return json({ writeResults: body.writes.map(write => {
+          const document = { name: write.update.name, fields: { ...__taskDocs[write.update.name]?.fields, ...write.update.fields }, createTime: '2026-01-01T00:00:00Z', updateTime: '2026-01-01T00:00:00Z' };
+          const transformResults = (write.updateTransforms || []).map(transform => {
+            const value = transform.increment ? { integerValue: String(Number(document.fields[transform.fieldPath]?.integerValue || 0) + Number(transform.increment.integerValue)) } : { timestampValue: '2026-01-01T00:00:00Z' };
+            document.fields[transform.fieldPath] = value;
+            return value;
+          });
+          __taskDocs[document.name] = document;
+          return { updateTime: document.updateTime, transformResults };
+        }), commitTime: '2026-01-01T00:00:00Z' });
         throw new Error('Unexpected Firebase request: ' + requestUrl.pathname);
       };
     }, role);
@@ -140,7 +186,8 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
     assert.equal(first.conversation.conversationId, 'smoke');
     await send({ type: 'CONTEXT' });
     let calls = await worker.evaluate(() => __calls);
-    assert.equal(calls.filter(x => x.path.endsWith(':runQuery')).length, 1, 'Repeated popup uses the session cache');
+    assert.equal(calls.filter(x => x.path.endsWith(':runQuery') && JSON.stringify(x.body.structuredQuery.where).includes('conversationKey')).length, 1, 'Repeated conversation requests use the session cache');
+    assert.equal(calls.filter(x => x.path.endsWith(':runQuery')).length, 2, 'One active workspace query plus one conversation query');
     const result = await send({ type: 'CREATE', key: first.conversation.conversationKey, name: 'Internal smoke task' });
     assert.equal(result.created, true, result.error);
     calls = await worker.evaluate(() => __calls);
@@ -150,6 +197,31 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
     assert.equal(write.status.stringValue, 'DESIGNING');
     assert.equal(write.conversationKey.stringValue, first.conversation.conversationKey);
     assert.equal((await send({ type: 'BADGE' })).count, 1);
+    const createdId = result.rows[0].id;
+    const opened = await send({ type: 'OPEN_TASK', id: createdId, expectedStatus: 'DESIGNING' });
+    assert.equal(opened.opened, true, opened.error);
+    await worker.evaluate(() => {
+      const created = Object.values(__taskDocs)[0];
+      const name = created.name.replace(/\/tasks\/[^/]+$/, '/tasks/priority-target');
+      __taskDocs[name] = { ...created, name, fields: { ...created.fields, name: { stringValue: 'Priority target' }, url: { stringValue: 'https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=next' }, conversationKey: { stringValue: 'in-dongduong.mysapogo.com:next' }, linkClickCount: { integerValue: '0' }, createdAt: { timestampValue: '2020-01-01T00:00:00Z' } } };
+    });
+    const next = await send({ type: 'NEXT_TASK' });
+    assert.equal(next.opened === true, role !== 'SALE', next.error);
+    if (role !== 'SALE') await sapo.waitForURL('**/all?conversationId=next');
+    const id = role === 'SALE' ? createdId : 'priority-target';
+    const key = role === 'SALE' ? first.conversation.conversationKey : 'in-dongduong.mysapogo.com:next';
+    const beforeStatus = await worker.evaluate(id => Object.values(__taskDocs).find(d => d.name.endsWith('/tasks/' + id)).fields, id);
+    assert.equal(Number(beforeStatus.linkClickCount.integerValue), role === 'DESIGNER' ? 1 : 0);
+    let expectedStatus = 'DESIGNING';
+    for (const status of ['WAITING_DEPOSIT', 'WAITING_ORDER', 'SAPO_ORDERED']) {
+      const changed = await send({ type: 'SET_STATUS', id, expectedStatus, status, key, code: 'SO123' });
+      assert.equal(changed.changed, true, role + ': ' + changed.error);
+      expectedStatus = status;
+    }
+    const afterStatus = await worker.evaluate(id => Object.values(__taskDocs).find(d => d.name.endsWith('/tasks/' + id)).fields, id);
+    assert.deepEqual(afterStatus.linkClickCount, beforeStatus.linkClickCount);
+    assert.deepEqual(afterStatus.lastDesignOpenedAt, beforeStatus.lastDesignOpenedAt);
+    assert.ok(afterStatus.saleWaitingAt.timestampValue);
     await send({ type: 'LOGOUT' });
     assert.equal((await send({ type: 'BADGE' })).count, null);
     assert.deepEqual(errors, []);
