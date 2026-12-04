@@ -1,0 +1,52 @@
+name: Build Khach Oi extension
+on:
+  push:
+    branches: [main, feat/extension-handoff-notice]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || vars.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:extension
+      - run: npm run lint
+      - name: Check production config
+        id: config
+        shell: bash
+        run: |
+          if [[ -n "$VITE_FIREBASE_API_KEY" && -n "$VITE_FIREBASE_PROJECT_ID" && -n "$VITE_FIREBASE_APP_ID" && -n "$VITE_FIREBASE_AUTH_DOMAIN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Firebase production config missing; smoke build only, no installable artifact."
+            echo "VITE_FIREBASE_API_KEY=ci-test-only" >> "$GITHUB_ENV"
+            echo "VITE_FIREBASE_PROJECT_ID=demo-khachoi" >> "$GITHUB_ENV"
+            echo "VITE_FIREBASE_APP_ID=1:000000000000:web:ci-test" >> "$GITHUB_ENV"
+            echo "VITE_FIREBASE_AUTH_DOMAIN=demo-khachoi.firebaseapp.com" >> "$GITHUB_ENV"
+          fi
+      - run: npm run build:extension
+      - name: Verify extension output
+        run: |
+          node -e "const m=require('./extension-dist/manifest.json'); console.log('Built extension',m.version)"
+          test -s extension-dist/worker.js
+          test -s extension-dist/content.js
+          test -s extension-dist/popup.html
+      - name: Upload production extension
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KhachOi-Extension-v1.4.0
+          path: extension-dist/
+          if-no-files-found: error
