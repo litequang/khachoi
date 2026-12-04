@@ -168,4 +168,13 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .handoff-animate .handoff-robot{animation:handoff-bob .8s ease-in-out 5;transform-box:fill-box;transform-origin:center}.handoff-animate .handoff-item.deposit .handoff-pict{animation:handoff-bob .7s ease-in-out 4}.handoff-animate .handoff-item.order .handoff-pict{animation:handoff-roll .9s ease-in-out 4}
 @keyframes handoff-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}@keyframes handoff-roll{0%,100%{transform:translateX(0)}50%{transform:translateX(4px)}}
 @media(prefers-reduced-motion:reduce){.handoff-animate .handoff-robot,.handoff-animate .handoff-pict{animation:none!important}}
+
+.handoff-mascot{position:relative;width:60px;min-height:60px;display:grid;place-items:center}
+.handoff-prop{position:absolute;right:-1px;bottom:-1px;font-size:21px;line-height:26px;min-width:26px;text-align:center;background:white;border:1px solid #e2e8f0;border-radius:50%;box-shadow:0 2px 5px #0f172a15}
+.handoff-copy strong{color:#1d4ed8;overflow-wrap:anywhere;line-height:1.25}.handoff-copy small{line-height:1.3}.handoff-copy .handoff-unread{font-weight:650;color:#475569}
+.handoff-animate .handoff-prop{animation:handoff-bob .8s ease-in-out 4}
+.handoff-animate .handoff-prop.theme-ball,.handoff-animate .handoff-prop.theme-cart,.handoff-animate .handoff-prop.theme-relay{animation:handoff-roll .8s ease-in-out 4}
+.handoff-animate .handoff-prop.theme-bell,.handoff-animate .handoff-prop.theme-flag{animation:handoff-wave .7s ease-in-out 4}
+@keyframes handoff-wave{0%,100%{transform:rotate(0deg)}25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+@media(prefers-reduced-motion:reduce){.handoff-animate .handoff-prop{animation:none!important}}
 `;

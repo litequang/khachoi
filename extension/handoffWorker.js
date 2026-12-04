@@ -4,13 +4,14 @@ import {waitingTime} from '../src/lib/workQueue.mjs';
 // Single shared listener for the signed-in SALE. No task collection polling.
 export function installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation}){
  const ports=new Map();let uid=null,stop=null,epoch=0,rows=[],state=null,summary=null,chain=Promise.resolve(),batchTimer=null,lastAlert=0,queuedAlert=false,retryAt=0;
+ let displayName='';
  const key=u=>'handoffSeenV1:'+u;
  function publish(animate=false){
   const active=[...ports].reverse().find(([,p])=>p.visible)?.[0];
-  for(const port of ports.keys())try{port.postMessage({type:'handoff',summary,animate:animate&&port===active});}catch{}
+  for(const port of ports.keys())try{port.postMessage({type:'handoff',summary:summary?{...summary,displayName}:null,animate:animate&&port===active});}catch{}
  }
  function cancel(){
-  epoch++;stop?.();stop=null;uid=null;rows=[];state=null;summary=null;clearTimeout(batchTimer);batchTimer=null;queuedAlert=false;retryAt=0;publish();
+  epoch++;stop?.();stop=null;uid=null;displayName='';rows=[];state=null;summary=null;clearTimeout(batchTimer);batchTimer=null;queuedAlert=false;retryAt=0;publish();
  }
  function scheduleAlert(){
   queuedAlert=true;if(batchTimer)return;
@@ -22,9 +23,9 @@ export function installHandoffWorker({app,auth,profile,supportedPage,allowed,par
   const user=await profile();
   if(!ports.size)return;
   if(user?.role!=='SALE'){if(uid)cancel();return;}
-  if(uid===user.uid&&stop)return;
+  if(uid===user.uid&&stop){const name=user.displayName||'';if(displayName!==name){displayName=name;publish();}return;}
   if(Date.now()<retryAt)return;
-  cancel();uid=user.uid;const captured=++epoch,currentUid=uid;
+  cancel();uid=user.uid;displayName=user.displayName||'';const captured=++epoch,currentUid=uid;
   const storeKey=key(currentUid);
   state=(await chrome.storage.local.get(storeKey))[storeKey]||null;
   if(captured!==epoch||auth.currentUser?.uid!==currentUid||!ports.size)return;
