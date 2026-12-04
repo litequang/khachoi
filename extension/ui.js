@@ -96,4 +96,26 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
  .fixed-main #workspace{overflow:auto;scrollbar-gutter:stable}
  .fixed-main .work-tile span{white-space:normal}
 }
+
+/* Current conversation controls stay above the queue, including active orders. */
+.quick-current{display:grid;gap:4px;padding:6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px}
+.quick-heading{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:11px;min-height:15px}
+.quick-heading small{color:#64748b;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quick-statuses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.quick-current button{font-size:11px;line-height:15px;min-height:29px;padding:5px 5px;white-space:nowrap}
+.quick-deposit{background:#fef3c7;color:#92400e}.quick-wait{background:#dcfce7;color:#166534}
+.quick-current .work-danger{background:#fff1f2;color:#b91c1c;border:1px solid #fecdd3}
+.quick-order-form{display:flex;align-items:center;gap:4px;margin:0}
+.quick-order-form input[type=text]{flex:1;min-width:0;width:0;height:30px;margin:0;padding:5px 6px;font-size:11px}
+.quick-save{flex:none;background:#15803d;color:#fff}
+.quick-reject{flex:none}
+.quick-picker{text-overflow:ellipsis;overflow:hidden;background:#e2e8f0;color:#334155;text-align:left}
+.fixed-main.order-active:not(.no-create) .create-slot{display:block}
+.fixed-main #workspace{gap:4px;overflow:auto;scrollbar-gutter:auto}
+.fixed-main .fixed-action,.fixed-main.order-active .fixed-action{min-height:0;max-height:none;padding:7px;gap:3px}
+.fixed-main .fixed-action.action-active{min-height:0}
+.fixed-main .fixed-action button.primary{min-height:30px}
+.fixed-main .fixed-action .order-tools button{min-height:25px}
+.fixed-main .work-links{margin-top:auto}
+@media(max-height:536px){.fixed-main #workspace{overflow:auto}}
 `;

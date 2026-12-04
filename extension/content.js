@@ -20,7 +20,7 @@ function place(reposition=false) {
     host.style.left=x+'px';host.style.top=y+'px';host.style.right='auto';host.style.bottom='auto';
   } else {host.style.left='auto';host.style.top='auto';host.style.right='18px';host.style.bottom='90px';}
   const r=host.getBoundingClientRect();
-  const width=Math.min(320,innerWidth-16),height=Math.min(488,innerHeight-16);
+  const width=Math.min(320,innerWidth-16),height=Math.min(520,innerHeight-16);
   const x=panelPosition&&!reposition?panelPosition.x:Math.max(8,Math.min(r.right-width,innerWidth-width-8));
   const y=panelPosition&&!reposition?panelPosition.y:r.top>=height+16?r.top-height-8:Math.min(r.bottom+8,innerHeight-height-8);
   if(!$('panel').hidden)panelPosition={x,y};

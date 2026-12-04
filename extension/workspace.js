@@ -2,7 +2,7 @@ import {send,statusLabel} from './ui.js';
 import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
 import {parseConversation} from '../src/lib/conversation.mjs';
 export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
- let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',codeId=null,account=null;
+ let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',account=null,conversationKey=null,selectedTaskId=null,quickAction=null;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const btn=(text,fn,cls='work-button')=>{const b=node('button',text,cls);b.type='button';b.disabled=busy;b.onclick=fn;return b;};
  const prefKey=()=> 'workPreferences:'+data?.user?.uid;
@@ -10,9 +10,16 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
  async function action(m){
   if(busy)return;busy=true;render();
   try{
-   const r=await send({...m,tabId:getContext()?.tabId});
+   const tabId=getContext()?.tabId;
+   let r;
+   if(m.type==='QUICK_FINISH'){
+    // Acquire the same per-task lease as the queue, then confirm against the
+    // original captured conversation and task. Failure leaves the lease usable.
+    await send({type:'START_CURRENT_ORDER',id:m.id,key:m.key,expectedStatus:m.expectedStatus,scope:m.scope,tabId});
+    r=await send({type:'FINISH_ORDER',id:m.id,key:m.key,code:m.code,tabId});
+   }else r=await send({...m,tabId});
    if(r.empty)onError('Không còn công việc trong vòng xử lý này.');
-   if(r.changed||r.skipped||r.reset){code='';codeId=null;await reload();if(r.changed)await onChanged?.();}
+   if(r.changed||r.skipped||r.reset){code='';selectedTaskId=null;quickAction=null;if(view==='direct')view='';if(r.changed)await onChanged?.();await reload();}
    else if(r.opened||r.renewed)await reload();
   }catch(e){onError(e.message);await reload();}
   finally{busy=false;render();}
@@ -23,6 +30,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   el.closest('.fixed-main')?.classList.toggle('order-active',!!(data?.user&&data.flow?.mode==='order'&&data.flow.id));
   if(!data?.user)return;
   const rows=data.rows||[],design=canDesign(data.user.role),ctx=getContext(),key=ctx?.conversation?.conversationKey;
+  if(conversationKey!==key){conversationKey=key;code='';selectedTaskId=null;quickAction=null;if(view==='direct')view='';}
   const selected=scope==='mine'?rows.filter(t=>t.createdByUid===data.user.uid):rows;
   const queue=designQueue(selected),deposit=saleQueue(selected,'WAITING_DEPOSIT'),order=saleQueue(selected,'WAITING_ORDER');
   const groups=[['tasks','Task',queue],['deposit','Đợi cọc',deposit],['order','Đợi lên đơn',order]];
@@ -32,7 +40,47 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const b=btn('',()=>toggle(id),'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));tiles.append(b);}el.append(tiles);
   const flow=data.flow?.mode==='order'?data.flow:null;
   const directTasks=key?(ctx?.rows||[]).filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)&&(design||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid)):[];
-  const startDirect=t=>action({type:'START_CURRENT_ORDER',id:t.id,key,expectedStatus:t.status,scope:design&&scope==='all'?'all':'mine'});
+  const matching=!!flow?.id&&key===flow.key;
+  // A claimed order always pins the target; never implicitly select a different task.
+  const target=flow?.id?(matching?{id:flow.id,name:flow.name,status:flow.expectedStatus||'WAITING_ORDER'}:null):directTasks.length===1?directTasks[0]:directTasks.find(t=>t.id===selectedTaskId)||null;
+  function applyQuick(kind,t){
+   if(!t||!key||busy)return;
+   if(kind==='select'){selectedTaskId=t.id;code='';quickAction=null;view='';render();return;}
+   if(kind==='finish'){
+    if(!code.trim())return;
+    if(flow?.id){if(!matching||flow.id!==t.id)return;void action({type:'FINISH_ORDER',id:t.id,key,code});}
+    else void action({type:'QUICK_FINISH',id:t.id,key,expectedStatus:t.status,code,scope:design&&scope==='all'?'all':'mine'});
+    return;
+   }
+   if(!transitions[t.status]?.includes(kind))return;
+   if(kind==='NO_ORDER'&&!window.confirm('Chuyển '+t.name+' sang Đuổi khách?'))return;
+   if(flow?.id){if(kind==='NO_ORDER'&&matching&&flow.id===t.id)void action({type:'REJECT_ORDER',id:t.id,key});return;}
+   void action({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:kind,key,quick:true});
+  }
+  function choose(kind){
+   if(busy||!key)return;
+   if(target){applyQuick(kind,target);return;}
+   if(!flow?.id&&directTasks.length>1){quickAction=kind;view='direct';render();}
+  }
+  const quick=node('section',undefined,'quick-current');
+  const heading=node('div',undefined,'quick-heading');
+  heading.append(node('strong','Khách hiện tại'),node('small',!key?'Chưa chọn hội thoại':flow?.id&&!matching?'Đang giữ đơn khác':target?statusLabel[target.status]||target.status:directTasks.length>1?directTasks.length+' task':'Chưa có task phù hợp'));
+  quick.append(heading);
+  if(key&&directTasks.length>1&&!flow?.id){
+   const picker=btn(target?target.name+' ▾':'Chọn task ('+directTasks.length+') ▾',()=>{quickAction='select';view='direct';render();},'quick-picker');
+   picker.title=target?.name||'Chọn task trong hội thoại';quick.append(picker);
+  }
+  const usable=!!key&&!busy&&(!flow?.id||matching)&&(!!target||directTasks.length>1);
+  function quickButton(label,kind,cls){const b=btn(label,()=>choose(kind),cls);b.disabled=!usable||(!!target&&!transitions[target.status]?.includes(kind)&&kind!=='finish')||(!!flow?.id&&!['finish','NO_ORDER'].includes(kind));return b;}
+  if(design){const statuses=node('div',undefined,'quick-statuses');
+   statuses.append(quickButton('Đợi cọc','WAITING_DEPOSIT','quick-deposit'),quickButton('Đợi lên đơn','WAITING_ORDER','quick-wait'),quickButton('Đuổi khách','NO_ORDER','work-danger'));quick.append(statuses);}
+  const form=node('form',undefined,'quick-order-form');const input=node('input');input.type='text';input.maxLength=100;input.placeholder='Mã đơn Sapo…';input.setAttribute('aria-label','Mã đơn Sapo');input.value=code;input.disabled=!usable||!target;
+  const save=btn('Lên đơn Sapo',()=>{},'quick-save');save.type='submit';
+  save.disabled=!usable||!target||!code.trim();
+  input.oninput=()=>{code=input.value;save.disabled=!usable||!target||!code.trim();};
+  form.onsubmit=e=>{e.preventDefault();if(!save.disabled)choose('finish');};form.append(input,save);
+  if(!design){const reject=quickButton('Đuổi khách','NO_ORDER','work-danger quick-reject');reject.title='Đuổi khách';reject.setAttribute('aria-label','Đuổi khách');form.append(reject);}
+  quick.append(form);el.prepend(quick);
   if(design){const switcher=node('div',undefined,'work-filter work-mode');
    for(const [k,l] of [['design','Thiết kế'],['order','Lên đơn hàng']])switcher.append(btn(l,()=>{if(flow?.id&&k==='design'){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}mode=k;savePref();render();},'work-filter-button mode-'+k+(mode===k?' selected':'')));el.append(switcher);}
   const box=node('div',undefined,'work-next fixed-action '+(mode==='design'&&design?'action-design':flow?.id?'action-order action-active':'action-order'));
@@ -42,14 +90,9 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   }else{
    const all=design&&scope==='all',next=nextOrder(rows,data.user.uid,{all,skip:flow?.all===all?flow.skip||[]:[]});
    if(flow?.id){
-    if(codeId!==flow.id){codeId=flow.id;code='';}
-    const matching=key===flow.key;
     box.append(node('small','ĐANG LÊN ĐƠN'),node('strong',flow.name||'Task đang xử lý','work-name'));
     const lease=node('div',undefined,'work-lease');lease.append(node('small','Giữ chỗ đến '+new Date(flow.expiresAt||0).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})),btn('Gia hạn 5 phút',()=>action({type:'RENEW_ORDER',id:flow.id}),'work-filter-button'));lease.title='Hết giờ cần gia hạn trước khi xác nhận.';box.append(lease);
-    const form=node('form',undefined,'work-order-form');const input=node('input');input.type='text';input.maxLength=100;input.placeholder='Nhập mã đơn Sapo…';input.setAttribute('aria-label','Mã đơn Sapo');input.value=code;input.disabled=!matching||busy;
-    const save=btn('Xác nhận đã lên đơn',()=>{},'primary');save.type='submit';save.disabled=busy||!matching||!code.trim();input.oninput=()=>{code=input.value;save.disabled=busy||!matching||!code.trim();};
-    form.onsubmit=e=>{e.preventDefault();if(matching&&code.trim())void action({type:'FINISH_ORDER',id:flow.id,key,code});};form.append(input,save);if(matching)box.append(form);
-    const tools=node('div',undefined,'work-filter order-tools');tools.append(btn('Bỏ qua',()=>action({type:'SKIP_ORDER',id:flow.id})),btn('Đuổi khách',()=>{if(window.confirm('Chuyển task này sang Đuổi khách?'))void action({type:'REJECT_ORDER',id:flow.id,key});},'work-danger'));box.append(tools);
+    const tools=node('div',undefined,'work-filter order-tools');tools.append(btn('Bỏ qua',()=>action({type:'SKIP_ORDER',id:flow.id})));box.append(tools);
     if(!matching){box.append(btn('Mở lại hội thoại',()=>action({type:'OPEN_TASK',id:flow.id,expectedStatus:flow.expectedStatus||'WAITING_ORDER',purpose:'order'}),'primary'));box.append(node('small','Chỉ xác nhận mã tại đúng hội thoại.'));}
    }else{
     box.append(node('small','ĐƠN HÀNG TIẾP THEO'),node('strong',next?.name||'Không còn đơn trong vòng xử lý','work-name'));
@@ -57,17 +100,16 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
     if(flow?.skip?.length)box.append(btn('Xem lại đơn đã bỏ qua',()=>action({type:'RESET_ORDER',scope:all?'all':'mine'})));
    }
   }
-  if(!flow?.id&&directTasks.length){const direct=btn('Lên đơn khách này'+(directTasks.length>1?' ('+directTasks.length+')':''),()=>{if(directTasks.length===1)void startDirect(directTasks[0]);else toggle('direct');},'work-direct');box.append(direct);}
   for(const title of box.querySelectorAll('.work-name'))title.title=title.textContent;el.append(box);
   const links=node('div',undefined,'work-links');
   links.append(btn('Task hội thoại ‹',()=>toggle('current')),btn('Lịch sử ‹',()=>toggle('history')));el.append(links);
   if(!view)return;
   const pane=side||node('div',undefined,'work-inline');if(side)side.hidden=false;else el.append(pane);
-  const title=node('div',undefined,'work-header');title.append(node('strong',groups.find(g=>g[0]===view)?.[1]||(view==='direct'?'Chọn task lên đơn':view==='current'?'Task hội thoại':'Lịch sử hội thoại')),btn('×',()=>toggle(view)));pane.append(title);
+  const title=node('div',undefined,'work-header');title.append(node('strong',groups.find(g=>g[0]===view)?.[1]||(view==='direct'?'Chọn task khách này':view==='current'?'Task hội thoại':'Lịch sử hội thoại')),btn('×',()=>toggle(view)));pane.append(title);
   if(view==='direct'){
    const list=node('div',undefined,'work-list');pane.append(list);
    if(!directTasks.length)list.append(node('p','Không có task phù hợp trong hội thoại này.','muted'));
-   for(const t of directTasks){const row=node('div',undefined,'work-row');row.append(node('strong',t.name),node('small',statusLabel[t.status],'muted'),btn('Lên đơn task này',()=>{view='';void startDirect(t);},'work-direct'));list.append(row);}return;
+   for(const t of directTasks){const row=node('div',undefined,'work-row');const kind=quickAction||'select';const b=btn(kind==='select'?'Chọn task này':kind==='NO_ORDER'?'Đuổi khách':statusLabel[kind]||'Chọn task',()=>{view='';if(kind==='select')applyQuick('select',t);else{selectedTaskId=t.id;code='';applyQuick(kind,t);render();}},kind==='NO_ORDER'?'work-danger':'work-direct');if(kind!=='select'&&!transitions[t.status]?.includes(kind))b.disabled=true;row.append(node('strong',t.name),node('small',statusLabel[t.status],'muted'),b);list.append(row);}return;
   }
   if(view==='tasks'){
    const tabs=node('div',undefined,'work-filter');for(const [k,l] of [['all','Tất cả'],['new','Mới tạo'],['seen','Đang xử lý']])tabs.append(btn(l,()=>{filter=k;render();},'work-filter-button'+(filter===k?' selected':'')));pane.append(tabs);
@@ -96,8 +138,8 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   }
   pane.append(node('small','Cũ nhất trước · Cache 60 giây','muted'));
  }
- async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;code='';codeId=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';if(view==='direct')view='';}render();}catch(e){if(n===request){onError(e.message);}}}
- function clear(){request++;data=null;account=null;view='';code='';codeId=null;render();}
+ async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;code='';selectedTaskId=null;conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';if(view==='direct')view='';}render();}catch(e){if(n===request){onError(e.message);}}}
+ function clear(){request++;data=null;account=null;view='';code='';selectedTaskId=null;conversationKey=null;quickAction=null;render();}
  return {reload,clear,contextChanged:render};
 }
 function renderConversation(el,rows,options){

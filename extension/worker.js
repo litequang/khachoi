@@ -325,6 +325,7 @@ async function handle(m,sender) {
     }
     const idValid=id=>typeof id==='string'&&id.length>0&&id.length<=1500&&!id.includes('/')&&!['.','..'].includes(id);
     if(m.type==='SET_STATUS'){
+      if(m.quick&&(!m.key||!['WAITING_DEPOSIT','WAITING_ORDER','NO_ORDER'].includes(m.status)||(!canDesign(user.role)&&m.status!=='NO_ORDER')))throw Error('Thao tác nhanh không hợp lệ.');
       if(!idValid(m.id))throw Error('Task không hợp lệ.');
       if(m.key&&m.key!==ctx.conversation?.conversationKey)throw Error('Hội thoại đã thay đổi.');
       let changed,patch;
@@ -334,6 +335,7 @@ async function handle(m,sender) {
         if(claim?.expiresAt>Date.now())throw Error('Task đang được giữ chỗ lên đơn. Hoàn tất hoặc bỏ qua trong bảng lên đơn trước.');
         if(!task||!allowed(parseConversation(task.url))||task.status!==m.expectedStatus||auth.currentUser?.uid!==currentUid)throw Error('Task đã thay đổi. Làm mới danh sách.');
         if(m.key&&parseConversation(task.url)?.conversationKey!==m.key)throw Error('Không đúng hội thoại.');
+        if(m.quick&&!canDesign(user.role)&&task.createdByUid!==user.uid)throw Error('Chỉ thao tác nhanh trên task của mình.');
         if(m.key&&(await context(sender,trusted,ctx.tabId,true)).conversation?.conversationKey!==m.key)throw Error('Hội thoại đã thay đổi.');
         patch=statusPatch(task,m.status,m.code,user,serverTimestamp());
         tx.update(ref,patch);changed=task;

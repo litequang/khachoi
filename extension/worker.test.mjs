@@ -399,3 +399,16 @@ test('direct order rechecks live conversation before acquiring lease',async()=>{
  assert.equal((await f.send({type:'START_CURRENT_ORDER',id:'one',key:c.conversationKey,expectedStatus:'DESIGNING'})).ok,false);
  assert.equal(f.state.claims.one,undefined);
 });
+
+test('quick status is bound to current conversation; SALE only rejects own task, DESIGNER can hand off',async()=>{
+ const row={id:'a',url,status:'DESIGNING',createdByUid:'sale'};
+ const f=fixture({rows:[row]});const msg={type:'SET_STATUS',id:'a',key:c.conversationKey,expectedStatus:'DESIGNING',quick:true};
+ assert.equal((await f.send({...msg,status:'WAITING_DEPOSIT'})).ok,false);
+ assert.equal((await f.send({...msg,key:undefined,status:'NO_ORDER'})).ok,false);
+ assert.equal((await f.send({...msg,key:'wrong',status:'NO_ORDER'})).ok,false);
+ assert.equal((await f.send({...msg,status:'NO_ORDER'})).changed,true);
+ const d=fixture({role:'DESIGNER',rows:[{...row,status:'DESIGNING'}]});
+ assert.equal((await d.send({...msg,status:'WAITING_DEPOSIT'})).changed,true);
+ const other=fixture({rows:[{...row,status:'DESIGNING',createdByUid:'other'}]});
+ assert.equal((await other.send({...msg,status:'NO_ORDER'})).ok,false);
+});
