@@ -179,4 +179,6 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 @media(prefers-reduced-motion:reduce){.handoff-animate .handoff-prop{animation:none!important}}
 
 .handoff-notice{z-index:20;max-height:calc(100vh - 16px);overflow:auto}.handoff-notice .handoff-copy{min-width:0}
+
+.handoff-badge.design{background:#2563eb}.handoff-item.design{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}.handoff-design-next{background:#2563eb;color:#fff;font-weight:650;padding:8px;border-radius:8px}.handoff-animate .handoff-item.design .handoff-pict{animation:handoff-wave .8s ease-in-out 4}
 `;

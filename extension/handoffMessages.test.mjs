@@ -26,3 +26,9 @@ test('name substitution is literal, not markup or replacement tokens',()=>{
  const msg=createMessagePicker(()=>0)({newDeposit:1},'$&');
  assert.ok(msg.title.includes('$&'));assert.ok(!msg.title.includes('{name}'));
 });
+
+test('36 designer messages rotate with the designer name',()=>{
+ const pick=createMessagePicker(()=>0.4),ids=new Set();let previous=null;
+ for(let i=0;i<36;i++){const m=pick({newDesign:2},'Trần Văn Hùng');assert.equal(m.group,'design');assert.ok(m.title.includes('Hùng'));assert.notEqual(m.id,previous);ids.add(m.id);previous=m.id;}
+ assert.equal(ids.size,36);
+});

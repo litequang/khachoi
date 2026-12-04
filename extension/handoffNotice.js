@@ -3,27 +3,28 @@ const robot='<svg viewBox="0 0 72 72" width="55" height="55" aria-hidden="true">
 export function mountHandoffNotice(el,badges,{onOpen,motion,onResize}){
  let data=null,timer=null,shown=false,phrase=null;
  const pick=createMessagePicker();
- const themes={coin:'🪙',wallet:'👛',relay:'🏃',ball:'⚽',robot:'🤖',flag:'🏁',bell:'🔔',rocket:'🚀',cart:'🛒',check:'✅'};
+ const themes={coin:'🪙',wallet:'👛',relay:'🏃',ball:'⚽',robot:'🤖',flag:'🏁',bell:'🔔',rocket:'🚀',cart:'🛒',check:'✅',palette:'🎨',brush:'🖌️',bulb:'💡',pencil:'✏️',sparkles:'✨'};
  const make=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';if(text!==undefined)n.textContent=text;return n;};
  function dismiss(){clearTimeout(timer);shown=false;phrase=null;el.hidden=true;el.classList.remove('handoff-animate');}
  function render(){
-  badges.replaceChildren();const d=data;
-  badges.hidden=!d||!(d.newDeposit+d.newOrder);
+  badges.replaceChildren();const d=data,unread=(d?.newDeposit||0)+(d?.newOrder||0)+(d?.newDesign||0);
+  badges.hidden=!d||!unread;
   if(!d){dismiss();return;}
-  for(const [id,n,title] of [['deposit',d.newDeposit,'Đợi cọc mới'],['order',d.newOrder,'Đợi lên đơn mới']])if(n){const b=make('span','handoff-badge '+id,String(n));b.title=title+': '+n;badges.append(b);}
-  if(!shown||!(d.newDeposit+d.newOrder)){dismiss();return;}
+  for(const [id,n,title] of [['deposit',d.newDeposit,'Đợi cọc mới'],['order',d.newOrder,'Đợi lên đơn mới'],['design',d.newDesign,'Task mới chờ thiết kế']])if(n){const b=make('span','handoff-badge '+id,String(n));b.title=title+': '+n;badges.append(b);}
+  if(!shown||!unread){dismiss();return;}
   el.replaceChildren();el.hidden=false;
   const header=make('div','handoff-head');const mascot=make('div','handoff-mascot');mascot.innerHTML=robot;
   if(phrase){const prop=make('span','handoff-prop theme-'+phrase.theme,themes[phrase.theme]||'✨');prop.setAttribute('aria-hidden','true');mascot.append(prop);}
-  const info=make('div','handoff-copy');info.append(make('strong','',phrase?.title||'Sale ơi, đến lượt bạn!'),make('small','',phrase?.subtitle||''),make('small','handoff-unread',d.newDeposit+d.newOrder+' task mới cần xem'));
+  const info=make('div','handoff-copy');info.append(make('strong','',phrase?.title||'Sale ơi, đến lượt bạn!'),make('small','',phrase?.subtitle||''),make('small','handoff-unread',unread+' task mới cần xem'));
   const close=make('button','handoff-close','×');close.type='button';close.setAttribute('aria-label','Đóng thông báo');close.onclick=dismiss;
   header.append(mascot,info,close);el.append(header);
-  for(const [id,n,total,label] of [['deposit',d.newDeposit,d.deposit,'Đợi cọc'],['order',d.newOrder,d.order,'Đợi lên đơn']]){
+  for(const [id,n,total,label] of [['deposit',d.newDeposit,d.deposit,'Đợi cọc'],['order',d.newOrder,d.order,'Đợi lên đơn'],['design',d.newDesign,d.design,'Task mới']]){
    if(!total)continue;
    const b=make('button','handoff-item '+id);b.type='button';const text=make('span','');text.append(make('strong','',label),make('small','',n?'+'+n+' mới':'Đã xem'));
-   const pict=make('span','handoff-pict');pict.textContent=id==='deposit'?'🪙':'🛒';
+   const pict=make('span','handoff-pict');pict.textContent=id==='deposit'?'🪙':id==='design'?'🎨':'🛒';
    b.append(pict,text,make('strong','handoff-total',String(total)));b.onclick=()=>onOpen(id);el.append(b);
   }
+  if(d.newDesign){const next=make('button','handoff-design-next','Mở task tiếp theo →');next.type='button';next.onclick=()=>onOpen('design-next');el.append(next);}
   const later=make('button','handoff-later','Để lát nữa');later.type='button';later.onclick=dismiss;el.append(later);
  }
  return {dismiss,update(summary,animate){

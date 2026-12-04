@@ -5,6 +5,44 @@ export const shortSaleName=displayName=>{
 };
 const line=(title,subtitle,theme)=>({title,subtitle,theme});
 export const messageBanks={
+ design:[
+  line("Alo {name} ơi!","Khách mới đang chờ tài năng của bạn!","palette"),
+  line("{name} ơi, lên ý tưởng nào!","Có task mới cần thiết kế.","bulb"),
+  line("Triệu hồi họa sĩ {name}!","Đến giờ sáng tạo rồi!","brush"),
+  line("{name} ơi, khách gọi kìa!","Chuẩn bị tung tuyệt chiêu thiết kế nhé!","sparkles"),
+  line("Đội trưởng {name}, nhận nhiệm vụ!","Có task mới trong hàng đợi.","ball"),
+  line("{name} ơi, bút đâu rồi?","Bắt đầu phác thảo ý tưởng nào.","pencil"),
+  line("Bíp bíp, gọi {name}!","Trạm thiết kế vừa có việc mới.","robot"),
+  line("{name} ơi, màu sắc lên sóng!","Có khách đang chờ bản thiết kế.","palette"),
+  line("Alo xưởng sáng tạo, {name} ơi!","Một task mới vừa ghé qua.","brush"),
+  line("{name} ơi, bật chế độ sáng tạo!","Mở task tiếp theo nhé.","bulb"),
+  line("Ting ting, {name} ơi!","Khách mới gửi tín hiệu tới thiết kế.","bell"),
+  line("{name} ơi, tiếp sức đồng đội!","Hàng đợi thiết kế vừa có thêm việc.","relay"),
+  line("Mời {name} vào sân!","Đến lượt đội thiết kế xử lý task mới.","ball"),
+  line("{name} ơi, lên đường nào!","Một ý tưởng mới đang chờ khám phá.","rocket"),
+  line("{name} ơi, bàn vẽ gọi kìa!","Task mới đã vào danh sách.","pencil"),
+  line("Xin chào họa sĩ {name}!","Một cơ hội sáng tạo vừa xuất hiện.","brush"),
+  line("{name} ơi, pha màu thôi!","Khách đang chờ bạn xem task.","palette"),
+  line("Đội thiết kế gọi {name}!","Có công việc mới cần tiếp nhận.","flag"),
+  line("{name} ơi, mở hộp ý tưởng!","Thêm một task mới để khám phá.","bulb"),
+  line("Gõ cửa nhẹ, {name} ơi!","Có khách mới cần thiết kế.","bell"),
+  line("{name} ơi, nhiệm vụ sáng tạo!","Mời bạn xem danh sách task mới.","rocket"),
+  line("Khách Ơi gọi {name}!","Một task chưa mở đang chờ xử lý.","robot"),
+  line("{name} ơi, nét vẽ đầu tiên!","Bắt đầu với task ưu tiên trong hàng đợi.","pencil"),
+  line("{name} ơi, tung màu nào!","Có thêm việc cho đội thiết kế.","sparkles"),
+  line("Alo đội trưởng {name}!","Kiểm tra hàng đợi thiết kế nhé.","flag"),
+  line("{name} ơi, chuyền bóng nè!","Đến lượt bạn tiếp sức cho khách.","ball"),
+  line("{name} ơi, ý tưởng bật đèn!","Khách mới cần sự sáng tạo của bạn.","bulb"),
+  line("{name} ơi, bàn làm việc lên đèn!","Một task mới cần được mở.","brush"),
+  line("{name} ơi, nhận gậy tiếp sức!","Cùng xử lý công việc mới nhé.","relay"),
+  line("Xin mời {name} trổ tài!","Hàng đợi có thêm task chưa mở.","palette"),
+  line("{name} ơi, có tín hiệu mới!","Khách đang chờ đội thiết kế.","bell"),
+  line("{name} ơi, khởi động nào!","Có task mới cần bạn xem.","rocket"),
+  line("{name} ơi, mở màn sáng tạo!","Một khách mới đang đợi ý tưởng.","sparkles"),
+  line("Bút thần gọi {name}!","Có công việc mới trên bàn thiết kế.","pencil"),
+  line("{name} ơi, đến lượt bạn!","Một task mới đã vào hàng đợi.","check"),
+  line("Trạm thiết kế xin gọi {name}!","Mở task tiếp theo để bắt đầu nhé.","robot")
+ ],
  deposit:[
   line('Alo {name} ơi!','Khách đang chờ cọc, tới lượt bạn rồi!','coin'),
   line('{name} ơi, ví lên sóng!','Thiết kế vừa chuyền việc thu cọc.','wallet'),
@@ -48,7 +86,7 @@ export const messageBanks={
   line('Khách Ơi gọi {name}!','Hai nhóm task mới đã vào hàng đợi.','robot')
  ]
 };
-export const handoffGroup=summary=>summary?.newDeposit>0&&summary?.newOrder>0?'mixed':summary?.newDeposit>0?'deposit':summary?.newOrder>0?'order':null;
+export const handoffGroup=summary=>summary?.newDesign>0?'design':summary?.newDeposit>0&&summary?.newOrder>0?'mixed':summary?.newDeposit>0?'deposit':summary?.newOrder>0?'order':null;
 // Shuffle bag: every phrase plays once per cycle, no immediate repeat across cycles.
 export function createMessagePicker(random=Math.random){
  const bags=new Map();let last=null;
@@ -62,7 +100,7 @@ export function createMessagePicker(random=Math.random){
    if(group+':'+bag.at(-1)===last&&bag.length>1)[bag[0],bag[bag.length-1]]=[bag[bag.length-1],bag[0]];
    bags.set(group,bag);
   }
-  const index=bag.pop();last=group+':'+index;const msg=bank[index],name=shortSaleName(displayName);
+  const index=bag.pop();last=group+':'+index;const msg=bank[index],name=shortSaleName(displayName||(group==='design'?'Thiết kế':'Sale'));
   return {id:last,group,theme:msg.theme,title:msg.title.replaceAll('{name}',()=>name),subtitle:msg.subtitle.replaceAll('{name}',()=>name)};
  };
 }

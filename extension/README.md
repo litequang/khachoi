@@ -196,3 +196,6 @@ Do not consume an alert just because no Sapo tab is visible. Persist delivered e
 
 ## 1.4.3 — Persistent visible handoff
 The 5-second timer now stops motion only; the notice remains visible in the current Sapo page until Sale clicks ×, Để lát nữa, opens a category, or no unread handoffs remain. The same card updates with new arrivals. No change to listener, rules, index or quota. Reloading a page is not a new handoff.
+
+## 1.5.0 — Designer notifications
+DESIGNER uses a single status=DESIGNING + linkClickCount=0 listener shared by Sapo tabs, separate from SALE's existing own-task listener. Existing backlog silent on first connection, new task from another account triggers personalized alert (creator role is not stored on tasks, so includes other authorized creators, not only SALE). First recorded DESIGNER open removes task from the listener on all machines; viewing list alone does not acknowledge. Blue badge and 36 extra phrases, next button reuses current priority/transaction and refuses while an order is held. Deploy new composite index before production testing. Legacy missing linkClickCount rows not included by equality query. No task schema/rules changes.

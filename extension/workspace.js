@@ -26,7 +26,19 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   finally{busy=false;render();}
  }
  async function openHandoff(id){
-  if(busy||!['deposit','order'].includes(id))return;
+  if(busy)return;
+  if(id==='design'||id==='design-next'){
+   const previousAccount=account;
+   if(!await reload(true)||data?.user?.role!=='DESIGNER'||(previousAccount&&account!==previousAccount))return;
+   if(id==='design-next'){
+    if(data.flow?.mode==='order'&&data.flow.id){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}
+    mode='design';scope='all';view='';pending=null;choiceId='';render();await action({type:'NEXT_TASK'});return;
+   }
+   scope='all';view='tasks';filter='new';pending=null;choiceId='';render();
+   // Merely viewing the list does not clear new-design work. A real design click removes it for everyone.
+   return;
+  }
+  if(!['deposit','order'].includes(id))return;
   const snapshot=handoff?.items?.filter(t=>t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER'))||[];
   const previousAccount=account;
   scope='mine';if(view==='direct'){pending=null;choiceId='';}view=id;
@@ -50,7 +62,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   const header=node('div',undefined,'work-header');header.append(node('strong','Tổng công việc'),node('strong',String(selected.length),'work-total'),btn('↻',()=>reload(true)));el.append(header);
   const scopes=node('div',undefined,'work-filter');
   for(const [k,l] of [['mine','Của tôi'],['all','Tất cả']])scopes.append(btn(l,()=>{scope=k;savePref();render();},'work-filter-button'+(scope===k?' selected':'')));el.append(scopes);
-  const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const n=id==='deposit'?handoff?.newDeposit:id==='order'?handoff?.newOrder:0;const b=btn('',()=>{if(n&&view!==id)void openHandoff(id);else toggle(id);},'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));if(n){const fresh=node('small','+'+n+' mới','handoff-new');b.append(fresh);}tiles.append(b);}el.append(tiles);
+  const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const n=id==='deposit'?handoff?.newDeposit:id==='order'?handoff?.newOrder:id==='tasks'?handoff?.newDesign:0;const b=btn('',()=>{if(n&&view!==id)void openHandoff(id==='tasks'?'design':id);else toggle(id);},'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));if(n){const fresh=node('small','+'+n+' mới','handoff-new');b.append(fresh);}tiles.append(b);}el.append(tiles);
   const flow=data.flow?.mode==='order'?data.flow:null;
   const directTasks=key?(ctx?.rows||[]).filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)&&(scope==='all'||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid)):[];
   const matching=!!flow?.id&&key===flow.key;

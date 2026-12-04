@@ -36,3 +36,16 @@ test('notice stays visible after 5 seconds, updates counts and dismisses explici
  assert.equal(el.hidden,true);
  assert.equal(badges.hidden,true);
 });
+
+test('designer notice has blue task badge, next action, and disappears when no new tasks remain',t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const previous=globalThis.document;globalThis.document={createElement:element};
+ t.after(()=>{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;});
+ const el=element(),badges=element();let opened=null;
+ const notice=mountHandoffNotice(el,badges,{onOpen:g=>{opened=g;},motion:()=>true});
+ assert.equal(notice.update({displayName:'Trần Văn Hùng',design:3,newDesign:3},true),true);
+ assert.equal(badges.children[0].className,'handoff-badge design');
+ el.children.find(c=>c.className==='handoff-design-next').onclick();assert.equal(opened,'design-next');
+ t.mock.timers.tick(20000);assert.equal(el.hidden,false);
+ notice.update({design:0,newDesign:0},false);assert.equal(el.hidden,true);
+});

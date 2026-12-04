@@ -38,3 +38,14 @@ test('unseen alerts remain deliverable until shown, even across worker restart',
  const moved=reconcileHandoffs(delivered,[row('a','WAITING_ORDER',2)],'sale');
  assert.equal(unannouncedHandoffs(moved.state,moved.summary).length,1);
 });
+
+test('designer new tasks exclude self and disappear globally on first design open',()=>{
+ const design=(id,uid,count=0)=>({id,createdByUid:uid,status:'DESIGNING',linkClickCount:count,saleWaitingAt:1});
+ const rows=[design('a','sale'),design('b','other'),design('c','designer'),design('d','sale',1)];
+ const initial=reconcileHandoffs({known:[],seen:[]},rows,'designer','DESIGNER');
+ assert.equal(initial.summary.design,2);assert.equal(initial.summary.newDesign,2);assert.equal(initial.summary.newDeposit,0);
+ const opened=reconcileHandoffs(initial.state,[design('a','sale',1),...rows.slice(1)],'designer','DESIGNER');
+ assert.equal(opened.summary.newDesign,1);assert.equal(opened.summary.items[0].id,'b');
+ const finished=reconcileHandoffs(opened.state,[],'designer','DESIGNER');
+ assert.equal(finished.summary.newDesign,0);
+});
