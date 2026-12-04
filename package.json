@@ -12,7 +12,8 @@
     "build:extension": "node extension/build.mjs",
     "test:extension": "node --test extension/*.test.mjs",
     "test:rules": "node --test tests/firebase.test.mjs",
-    "test:smoke": "node --test tests/browser.test.mjs"
+    "test:smoke": "node --test tests/browser.test.mjs",
+    "test:realtime": "node --test tests/realtime.browser.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

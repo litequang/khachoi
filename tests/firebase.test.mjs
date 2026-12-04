@@ -7,6 +7,8 @@ import { loginWithProfile } from '../src/lib/login.mjs';
 import { makeTask, conversationPatch } from '../src/lib/conversation.mjs';
 import { restoreTaskData } from '../src/lib/backup.mjs';
 import { designOpenPatch, statusPatch } from '../src/lib/workQueue.mjs';
+import { installHandoffWorker } from '../extension/handoffWorker.js';
+import { createMessagePicker } from '../extension/handoffMessages.mjs';
 
 // Hard stop if run outside the isolated local demo project. Never use .env.
 assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8085', 'Start firebase.emulator.json first');
@@ -312,4 +314,55 @@ test('SALE can complete a reserved order of another creator while preserving cre
  for(const name of ['anonymous','disabledadmin','unknown']){
   const x=clients[name];await denied(setDoc(doc(x.db,'orderClaims','lease-own'),{uid:x.uid||'unknown',token:'forbidden',expiresAt:Date.now()+300000}));
  }
+});
+
+test('realtime DESIGNER to SALE handoff broadcasts across tabs, uses recipient name and persists exact acknowledgements', {timeout:30000}, async()=>{
+ const sale=clients.sale, designer=clients.designer;
+ const previousChrome=globalThis.chrome, stored={}, ports=[], connect=[], changed=[];
+ const wait=async predicate=>{const deadline=Date.now()+10000;while(Date.now()<deadline){if(predicate())return;await new Promise(r=>setTimeout(r,25));}assert.fail('Timed out waiting for realtime handoff');};
+ const event=()=>{const handlers=[];return {addListener:f=>handlers.push(f),fire:m=>handlers.forEach(f=>f(m))};};
+ const port=()=>{const p={name:'khachoi-handoff',sender:{id:'test-extension',frameId:0,url},onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}};ports.push(p);connect.forEach(f=>f(p));p.onMessage.fire({type:'ping',visible:true});return p;};
+ globalThis.chrome={runtime:{id:'test-extension',onConnect:{addListener:f=>connect.push(f)}},storage:{local:{get:async key=>({[key]:stored[key]}),set:async value=>Object.assign(stored,value)},onChanged:{addListener:f=>changed.push(f)}}};
+ await updateDoc(doc(sale.db,'users',sale.uid),{displayName:'Nguyễn Thị Dung'});
+ const id='realtime-handoff',other='realtime-other',ref=doc(designer.db,'tasks',id);
+ await setDoc(doc(sale.db,'tasks',id),makeTask('Realtime only in emulator',url,{uid:sale.uid,displayName:'Nguyễn Thị Dung',active:true,role:'SALE'},serverTimestamp(),'EXTENSION'));
+ await setDoc(doc(designer.db,'tasks',other),makeTask('Other creator',url,{uid:designer.uid,displayName:'Designer',active:true,role:'DESIGNER'},serverTimestamp(),'EXTENSION'));
+ const install=()=>installHandoffWorker({app:sale.auth.app,auth:sale.auth,profile:async()=>sale.auth.currentUser?{uid:sale.uid,...(await getDoc(doc(sale.db,'users',sale.uid))).data()}:null,supportedPage:raw=>raw===url,allowed:()=>true,parseConversation:()=>({})});
+ let service;
+ try{
+  service=install();const first=port(),second=port();
+  await wait(()=>first.messages.some(m=>m.summary));
+  const baseline=first.messages.at(-1).summary;
+  let task=(await getDoc(ref)).data();
+  await updateDoc(ref,statusPatch(task,'WAITING_DEPOSIT','',{uid:designer.uid,active:true,role:'DESIGNER'},serverTimestamp()));
+  await wait(()=>first.messages.at(-1)?.summary?.items.some(t=>t.id===id));
+  const deposit=first.messages.at(-1).summary;
+  assert.equal(deposit.displayName,'Nguyễn Thị Dung');
+  assert.equal(deposit.newDeposit,baseline.newDeposit+1);
+  assert.ok(createMessagePicker(()=>0)(deposit,deposit.displayName).title.includes('Dung'));
+  await wait(()=>second.messages.some(m=>m.animate));
+  assert.equal(first.messages.filter(m=>m.animate).length,0,'only the most recently focused tab animates');
+  assert.deepEqual(second.messages.at(-1).summary,first.messages.at(-1).summary);
+  const oldKey=deposit.items.find(t=>t.id===id).key;
+  task=(await getDoc(ref)).data();
+  await updateDoc(ref,statusPatch(task,'WAITING_ORDER','',{uid:designer.uid,active:true,role:'DESIGNER'},serverTimestamp()));
+  await wait(()=>first.messages.at(-1)?.summary?.items.some(t=>t.id===id&&t.status==='WAITING_ORDER'));
+  first.onMessage.fire({type:'seen',keys:[oldKey]});
+  await wait(()=>stored['handoffSeenV1:'+sale.uid]?.known.includes(first.messages.at(-1).summary.items.find(t=>t.id===id).key));
+  assert.ok(first.messages.at(-1).summary.items.some(t=>t.id===id),'stale acknowledgement cannot hide a newer handoff');
+  const latestKey=first.messages.at(-1).summary.items.find(t=>t.id===id).key;
+  first.onMessage.fire({type:'seen',keys:[latestKey]});
+  await wait(()=>!first.messages.at(-1)?.summary?.items.some(t=>t.id===id));
+  await updateDoc(doc(designer.db,'tasks',other),statusPatch((await getDoc(doc(designer.db,'tasks',other))).data(),'WAITING_ORDER','',{uid:designer.uid,active:true,role:'DESIGNER'},serverTimestamp()));
+  const ownRef=doc(sale.db,'tasks',id);
+  await updateDoc(ownRef,statusPatch((await getDoc(ownRef)).data(),'WAITING_DEPOSIT','',{uid:sale.uid,active:true,role:'SALE'},serverTimestamp()));
+  await wait(()=>stored['handoffSeenV1:'+sale.uid]?.known.some(k=>JSON.parse(k)[0]===id&&JSON.parse(k)[1]==='WAITING_DEPOSIT'));
+  assert.ok(!first.messages.at(-1).summary.items.some(t=>t.id===id||t.id===other),'self updates and other creators do not notify');
+  first.onDisconnect.fire();second.onDisconnect.fire();service.stop();connect.length=0;changed.length=0;
+  service=install();const restarted=port();
+  await wait(()=>restarted.messages.some(m=>m.summary));
+  assert.ok(!restarted.messages.at(-1).summary.items.some(t=>t.id===id),'seen revisions survive worker restart');
+  await signOut(sale.auth);changed.forEach(f=>f({authRevision:{newValue:Date.now()}},'local'));
+  await wait(()=>restarted.messages.at(-1)?.summary===null);
+ }finally{service?.stop();globalThis.chrome=previousChrome;}
 });
