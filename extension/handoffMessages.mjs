@@ -100,7 +100,7 @@ export function createMessagePicker(random=Math.random){
    if(group+':'+bag.at(-1)===last&&bag.length>1)[bag[0],bag[bag.length-1]]=[bag[bag.length-1],bag[0]];
    bags.set(group,bag);
   }
-  const index=bag.pop();last=group+':'+index;const msg=bank[index],name=shortSaleName(displayName||(group==='design'?'Thiết kế':'Sale'));
+  const index=bag.pop();last=group+':'+index;const msg=bank[index],name=String(displayName||'').trim()?shortSaleName(displayName):group==='design'?'Thiết kế':'Sale';
   return {id:last,group,theme:msg.theme,title:msg.title.replaceAll('{name}',()=>name),subtitle:msg.subtitle.replaceAll('{name}',()=>name)};
  };
 }

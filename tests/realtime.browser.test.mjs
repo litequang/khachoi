@@ -14,15 +14,15 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
  const project='demo-khachoi-review',password='emulator-password-123',stamp=Date.now();
  const folder=await mkdtemp(join(tmpdir(),'khachoi-realtime-')),ext=join(folder,'extension');
  const browsers=[];
- const profile=async(role,displayName)=>{
-  const username=role.toLowerCase()+stamp;
+ const profile=async(role,displayName,suffix='')=>{
+  const username=role.toLowerCase()+stamp+suffix;
   const response=await fetch('http://127.0.0.1:9095/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:username+'@task.local',password,returnSecureToken:true})});
   assert.equal(response.ok,true);const {localId:uid}=await response.json();
   const seeded=await fetch(`http://127.0.0.1:8085/v1/projects/${project}/databases/(default)/documents/users/${uid}`,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields:{username:{stringValue:username},displayName:{stringValue:displayName},role:{stringValue:role},active:{booleanValue:true}}})});
   assert.equal(seeded.ok,true);return {uid,username,role,displayName};
  };
  try{
-  const sale=await profile('SALE','Nguyễn Thị Dung'),designer=await profile('DESIGNER','Trần Văn Hùng');
+  const sale=await profile('SALE','Nguyễn Thị Dung'),designer=await profile('DESIGNER','Trần Văn Hùng'),designer2=await profile('DESIGNER','Nguyễn Văn Minh','2');
   const seeded=await fetch(`http://127.0.0.1:8085/v1/projects/${project}/databases/(default)/documents/system/conversationIndexV1`,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields:{complete:{booleanValue:true}}})});assert.equal(seeded.ok,true);
   await cp(resolve('extension-dist'),ext,{recursive:true});
   const manifest=JSON.parse(await readFile(join(ext,'manifest.json'),'utf8'));
@@ -39,7 +39,7 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
    return `import {connectAuthEmulator} from 'firebase/auth/web-extension';\nimport {connectFirestoreEmulator as connectLite} from 'firebase/firestore/lite';\nimport {getFirestore as fullDb,connectFirestoreEmulator as connectFull} from 'firebase/firestore';\n`+code.replace(/const app = initializeApp\(\{[\s\S]*?\}\);/,`const app=initializeApp({apiKey:'demo-key',projectId:'${project}',appId:'demo-app'});`).replace('const db = getFirestore(app);',"const db = getFirestore(app);connectAuthEmulator(auth,'http://127.0.0.1:9095',{disableWarnings:true});connectLite(db,'127.0.0.1',8085);connectFull(fullDb(app),'127.0.0.1',8085);");
   }}],build:{outDir:ext,emptyOutDir:false,target:'chrome120',lib:{entry:source,name:'KhachOiTestWorker',formats:['iife'],fileName:()=> 'worker.js'},rollupOptions:{output:{inlineDynamicImports:true}}}});
   const session=async(user,host)=>{
-   const context=await chromium.launchPersistentContext(join(folder,user.role),{channel:'chromium',headless:true,args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});browsers.push(context);
+   const context=await chromium.launchPersistentContext(join(folder,user.username),{channel:'chromium',headless:true,args:[`--disable-extensions-except=${ext}`,`--load-extension=${ext}`,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});browsers.push(context);
    const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
    const errors=[];worker.on('console',m=>{if(m.type()==='warning'||m.type()==='error')errors.push(m.text());});
    const extensionId=new URL(worker.url()).host,popup=await context.newPage();
@@ -58,9 +58,10 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
    const tabId=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0].id,url);
    return {context,worker,popup,sapo,url,errors,send:m=>popup.evaluate(m=>chrome.runtime.sendMessage(m),{...m,tabId})};
   };
-  const s=await session(sale,'in-dongduong.mysapogo.com'),d=await session(designer,'tui-giay-banh-mi-ha-noi.mysapo.net');
+  const s=await session(sale,'in-dongduong.mysapogo.com'),d=await session(designer,'tui-giay-banh-mi-ha-noi.mysapo.net'),d2=await session(designer2,'tui-giay-banh-mi-ha-noi.mysapo.net');
   // Wait for the server-confirmed initial baseline, not a sleep-based guess.
   await s.popup.waitForFunction(async uid=>(await chrome.storage.local.get('handoffSeenV1:'+uid))['handoffSeenV1:'+uid],sale.uid);
+  for(const [session,user] of [[d,designer],[d2,designer2]])await session.popup.waitForFunction(async uid=>(await chrome.storage.local.get('designSeenV1:'+uid))['designSeenV1:'+uid],user.uid);
   const diagnostic=await s.send({type:'HANDOFF_DIAGNOSTICS'});assert.equal(diagnostic.diagnostics.status,'ready');assert.equal(diagnostic.diagnostics.accountUid,sale.uid);assert.equal(diagnostic.diagnostics.listenerUid,sale.uid);assert.equal(diagnostic.diagnostics.uidMatches,true);assert.ok(diagnostic.diagnostics.lastServerSnapshotAt>0);
   await s.popup.locator('details summary').click();await s.popup.locator('#handoffDiagnostics').click();
   assert.ok((await s.popup.locator('#handoffDiagnosticsResult').textContent()).includes('Snapshot server:'));
@@ -70,6 +71,15 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
   const current=await s.send({type:'CONTEXT'});assert.equal(current.ok,true,current.error);
   const created=await s.send({type:'CREATE',key:current.conversation.conversationKey,name:'Realtime emulator task'});assert.equal(created.created,true,created.error);
   const id=created.rows[0].id,key=current.conversation.conversationKey;
+  await d.sapo.bringToFront();
+  await d.sapo.locator('.handoff-badge.design').waitFor();
+  await d2.sapo.locator('.handoff-badge.design').waitFor({state:'attached'});
+  await d.sapo.locator('#handoff-notice').waitFor({state:'visible'});
+  assert.ok((await d.sapo.locator('.handoff-copy strong').textContent()).includes('Hùng'));
+  await d.sapo.locator('.handoff-design-next').click();
+  await d.sapo.locator('.handoff-badge.design').waitFor({state:'hidden'});
+  await d2.sapo.locator('.handoff-badge.design').waitFor({state:'detached'});
+  await s.sapo.bringToFront();
   let receive=s.sapo;
   for(const [status,group,previous,mode] of [['WAITING_DEPOSIT','deposit','DESIGNING','closed'],['WAITING_ORDER','order','WAITING_DEPOSIT','open'],['WAITING_DEPOSIT','deposit','WAITING_ORDER','hidden'],['WAITING_ORDER','order','WAITING_DEPOSIT','switch']]){
    let background;
@@ -98,7 +108,7 @@ test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switc
   await s.sapo.locator('#toggle').waitFor();
   assert.equal(await s.sapo.locator('.handoff-badge').count(),0,'acknowledged notifications stay cleared on reload');
   assert.equal(await d.sapo.locator('.handoff-badge').count(),0,'DESIGNER does not receive SALE notifications');
-  for(const session of [s,d])assert.ok(!session.errors.some(e=>/permission|index|WebChannel|transport errored/i.test(e)),session.errors.join('\n'));
+  for(const session of [s,d,d2])assert.ok(!session.errors.some(e=>/permission|index|WebChannel|transport errored/i.test(e)),session.errors.join('\n'));
  }finally{
   for(const context of browsers)await context.close();
   assert.ok(folder.startsWith(join(tmpdir(),'khachoi-realtime-')));
