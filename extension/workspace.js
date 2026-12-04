@@ -2,7 +2,7 @@ import {send,statusLabel} from './ui.js';
 import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
 import {parseConversation} from '../src/lib/conversation.mjs';
 export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
- let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',account=null,conversationKey=null,selectedTaskId=null,quickAction=null;
+ let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',account=null,conversationKey=null,selectedTaskId=null,quickAction=null,draftTaskId=null;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const btn=(text,fn,cls='work-button')=>{const b=node('button',text,cls);b.type='button';b.disabled=busy;b.onclick=fn;return b;};
  const prefKey=()=> 'workPreferences:'+data?.user?.uid;
@@ -26,9 +26,10 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
  }
  function toggle(id){view=view===id?'':id;render();}
  function render(){
+  const focused=el.getRootNode()?.activeElement,restoreCode=focused?.getAttribute?.('aria-label')==='Mã đơn Sapo'&&el.contains(focused),caret=restoreCode?[focused.selectionStart,focused.selectionEnd]:null;
   el.replaceChildren();if(side){side.replaceChildren();side.hidden=true;}
   el.closest('.fixed-main')?.classList.toggle('order-active',!!(data?.user&&data.flow?.mode==='order'&&data.flow.id));
-  if(!data?.user)return;
+  if(!data?.user){code='';draftTaskId=null;return;}
   const rows=data.rows||[],design=canDesign(data.user.role),ctx=getContext(),key=ctx?.conversation?.conversationKey;
   if(conversationKey!==key){conversationKey=key;code='';selectedTaskId=null;quickAction=null;if(view==='direct')view='';}
   const selected=scope==='mine'?rows.filter(t=>t.createdByUid===data.user.uid):rows;
@@ -43,11 +44,12 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   const matching=!!flow?.id&&key===flow.key;
   // A claimed order always pins the target; never implicitly select a different task.
   const target=flow?.id?(matching?{id:flow.id,name:flow.name,status:flow.expectedStatus||'WAITING_ORDER'}:null):directTasks.length===1?directTasks[0]:directTasks.find(t=>t.id===selectedTaskId)||null;
+  if(draftTaskId!==(target?.id||null)){code='';draftTaskId=target?.id||null;}
   function applyQuick(kind,t){
    if(!t||!key||busy)return;
    if(kind==='select'){selectedTaskId=t.id;code='';quickAction=null;view='';render();return;}
    if(kind==='finish'){
-    if(!code.trim())return;
+    if(!code.trim()||draftTaskId!==t.id)return;
     if(flow?.id){if(!matching||flow.id!==t.id)return;void action({type:'FINISH_ORDER',id:t.id,key,code});}
     else void action({type:'QUICK_FINISH',id:t.id,key,expectedStatus:t.status,code,scope:design&&scope==='all'?'all':'mine'});
     return;
@@ -66,6 +68,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   const heading=node('div',undefined,'quick-heading');
   heading.append(node('strong','Khách hiện tại'),node('small',!key?'Chưa chọn hội thoại':flow?.id&&!matching?'Đang giữ đơn khác':target?statusLabel[target.status]||target.status:directTasks.length>1?directTasks.length+' task':'Chưa có task phù hợp'));
   quick.append(heading);
+  if(target&&directTasks.length<=1&&!flow?.id){heading.title=target.name||'';}
   if(key&&directTasks.length>1&&!flow?.id){
    const picker=btn(target?target.name+' ▾':'Chọn task ('+directTasks.length+') ▾',()=>{quickAction='select';view='direct';render();},'quick-picker');
    picker.title=target?.name||'Chọn task trong hội thoại';quick.append(picker);
@@ -81,6 +84,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   form.onsubmit=e=>{e.preventDefault();if(!save.disabled)choose('finish');};form.append(input,save);
   if(!design){const reject=quickButton('Đuổi khách','NO_ORDER','work-danger quick-reject');reject.title='Đuổi khách';reject.setAttribute('aria-label','Đuổi khách');form.append(reject);}
   quick.append(form);el.prepend(quick);
+  if(restoreCode&&!input.disabled){input.focus();if(caret)input.setSelectionRange(...caret);}
   if(design){const switcher=node('div',undefined,'work-filter work-mode');
    for(const [k,l] of [['design','Thiết kế'],['order','Lên đơn hàng']])switcher.append(btn(l,()=>{if(flow?.id&&k==='design'){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}mode=k;savePref();render();},'work-filter-button mode-'+k+(mode===k?' selected':'')));el.append(switcher);}
   const box=node('div',undefined,'work-next fixed-action '+(mode==='design'&&design?'action-design':flow?.id?'action-order action-active':'action-order'));
@@ -139,7 +143,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   pane.append(node('small','Cũ nhất trước · Cache 60 giây','muted'));
  }
  async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;code='';selectedTaskId=null;conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';if(view==='direct')view='';}render();}catch(e){if(n===request){onError(e.message);}}}
- function clear(){request++;data=null;account=null;view='';code='';selectedTaskId=null;conversationKey=null;quickAction=null;render();}
+ function clear(){request++;data=null;account=null;view='';code='';selectedTaskId=null;conversationKey=null;quickAction=null;draftTaskId=null;render();}
  return {reload,clear,contextChanged:render};
 }
 function renderConversation(el,rows,options){
