@@ -1,5 +1,11 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Bản 1.3.1 – giao diện gọn
+- Tích hợp `feat/extension-compact-ui`, commit `b558f14`, từ main `f393ddb`; giữ toàn bộ permissions, transaction và cache của 1.3.0. Chỉ thay đổi giao diện extension, không deploy Hosting/Rules/Indexes và không ghi dữ liệu production.
+- Bảng chính 320×488, không cuộn ở các viewport PC 1280×720, 1366×768 và 1920×1080, kể cả nhập mã đơn. Danh sách trái cuộn độc lập; tên dài rút gọn có tooltip. Thiết kế xanh dương, lên đơn xanh lá, chờ cọc vàng, Đuổi khách đỏ. Chuyển hội thoại ẩn form mã đơn khi không đúng khách; gia hạn giữ nguyên mã đang nhập, bỏ qua/Đuổi khách giữ nghiệp vụ cũ.
+- Đã đạt 41/41 test extension, 12/12 smoke, lint và build extension. Worker, Rules, Indexes và nghiệp vụ không thay đổi so với main 1.3.0. Thư mục extension đang cài trên PC `E:\CODE\khachoi\extension-dist` đã build 1.3.1; chưa xác nhận Reload trong Chrome cá nhân, cần bấm Reload tại `chrome://extensions` rồi tải lại Sapo.
+- ZIP: `releases/KhachOi-Extension-v1.3.1.zip`, manifest tại gốc; chỉ chứa sản phẩm build. Các ZIP cũ, cấu hình Firebase và stash local cũ được giữ nguyên.
+
 ## Bản 1.3.0 – bảng cố định và vòng lên đơn
 - Triển khai đã xác minh lúc **10:35 ngày 04/12/2026 (giờ Việt Nam)**: mã `1e7e3cc` đã merge fast-forward lên main, push cả hai nhánh; Firebase project `khachoi` deploy Rules, Indexes, Hosting thành công. Hai index READY. Ruleset `0d922ec9-61b0-480b-ba61-b4ed6f20b8eb` tải lại khớp source; Hosting version `sites/khachoi/versions/c2f202141f52a8e7` tại [khachoi.web.app](https://khachoi.web.app). HTML, JS `index-aXP4dG0c.js` và CSS `index-Dg-2jtxq.css` khớp build; kiểm tra UI production Login/route admin không có lỗi JS, không ghi dữ liệu thật.
 - ZIP phân phối `releases/KhachOi-Extension-v1.3.0.zip`: **90.213 byte**, 6 file khớp từng byte với extension-dist, version 1.3.0 và manifest tại gốc. SHA256 `38A580C9044033FACAC97F44C4DA81CE301B8F283A030EC5B7FD7B4DC21A550C`; có file checksum đi kèm. Không chứa env/source/tests. Log và ảnh QA ở `E:\CODE\khachoi-review-tools\v1.3.0-*`; backup và ZIP local được giữ ngoài nội dung commit.
