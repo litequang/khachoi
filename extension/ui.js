@@ -118,4 +118,15 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .fixed-main .fixed-action .order-tools button{min-height:25px}
 .fixed-main .work-links{margin-top:auto}
 @media(max-height:536px){.fixed-main #workspace{overflow:auto}}
+
+.quick-target{font-size:11px;font-weight:650;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:15px}
+.quick-choice-label{font-size:13px;color:#334155}
+.quick-choice-code{background:#f0fdf4;border:1px solid #dcfce7;color:#166534;border-radius:8px;padding:8px;overflow-wrap:anywhere;font-size:12px}
+.quick-choice-row{display:flex;gap:9px;align-items:center;padding:9px;border:1px solid #e2e8f0;border-radius:8px;margin:5px 0;cursor:pointer}
+.quick-choice-row.selected{background:#eff6ff;border-color:#93c5fd}
+.quick-choice-row input{flex:none;margin:0;accent-color:#2563eb}
+.quick-choice-text{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.quick-choice-controls{display:flex;gap:6px;flex:none}
+.quick-choice-controls button{flex:1;font-size:12px}
+.quick-choice-controls .quick-confirm{background:#15803d;color:white}
 `;

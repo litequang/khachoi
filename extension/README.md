@@ -130,3 +130,6 @@ V1.2.1 đã chạy các bộ kiểm thử trên PC như ghi ở đầu tài li�
 
 ## V1.3.3
 Current conversation actions above the queue: SALE code + Lên đơn Sapo + Đuổi khách; DESIGNER/ADMIN additionally Đợi cọc / Đợi lên đơn. Existing detailed permissions unchanged. Multiple tasks require explicit selection, no automatic mutation. Direct save acquires existing order lease and confirms captured task/key; queued orders use the same top input. Draft clears on conversation change. Previous V1.3.2 Firestore rules are required; no additional rules change in V1.3.3. Main panel fixed 520px with overflow fallback for constrained viewports.
+
+## V1.3.4
+Manual conversation: enter Sapo code before choosing task. If multiple active eligible tasks exist, the side pane opens with no default selection, code preview, radio selection and explicit confirmation; status shortcuts use the same chooser. Single unchanged task or active order lease remains direct. Pending selection snapshots task IDs/statuses and conversation key; changed rows cannot be confirmed. Cancelling preserves code; changing conversation clears it. No new Firestore rules or query. Includes pure selection regression tests.
