@@ -1,5 +1,12 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Bản 1.4.3 – giữ thông báo, dừng hoạt hình sau 5 giây
+- Tích hợp `cd0afb5`, kế thừa đầy đủ bản 1.4.2 và chẩn đoán kết nối trên PC. Timer 5 giây chỉ bỏ lớp hoạt hình; thông báo tiếp tục hiện đến khi đóng ×/Để lát nữa, mở nhóm hoặc không còn thông báo chưa xem. Không thay đổi listener, quyền, cache/queue hoặc quota.
+- **62/62 extension, 15/15 smoke, 1/1 realtime emulator**, lint và build extension production đạt. Test timer tiến 15 giây: thông báo vẫn hiện, hoạt hình đã dừng; cập nhật số lượng, mở nhóm và ẩn khi hết unread vẫn đúng. Realtime emulator giữ các tình huống bảng mở/đóng, tab nền mô phỏng, chuyển tab, preview và diagnostics; không được coi là xác minh realtime production.
+- Đã build bằng cấu hình `khachoi` trên PC. ZIP `releases/KhachOi-Extension-v1.4.3.zip`, 238.517 byte, 6 file khớp từng byte với `extension-dist`, manifest ở gốc. SHA256 `4EEF7ABEB062AF4629862F0968B4D51FBA224292BA3AA059ADE1D31B95DA14EA`.
+- Chrome Default và Edge Default hiện cùng nạp `E:\CODE\khachoi\releases\KhachOi-Extension-v1.4.2`, ID `gjagjkfmjnnjgigmbeambbelmcoanpda`. Đã cập nhật/đối chiếu file trong thư mục đó lên manifest 1.4.3, giữ đường dẫn và phiên đăng nhập. Tên thư mục vẫn 1.4.2; **cần Reload cả hai tiện ích rồi tải lại Sapo**, chưa xác nhận runtime sau Reload.
+- Backup cấu hình và bản cài trước tại `E:\CODE\khachoi-backup-v1.4.3-20261204-162133`; `.env` không đổi, giữ file local/stash và các ZIP cũ. Không deploy Firebase, không sửa/xóa/chuẩn hóa task production. Không chạy lại Rules vì lần thay đổi này chỉ sửa bộ hẹn giờ hiển thị, Rules/Indexes không đổi.
+
 ## Bản 1.4.2 – chờ nghiệm thu realtime production
 - Tích hợp `4f16d09` từ `feat/extension-handoff-notice`. Sửa các nhánh code 1.4.1 chặn hoạt hình khi bảng đang mở hoặc không có tab `hasFocus()`. Chỉ đánh dấu đã phát sau khi tab xác nhận thực sự hiển thị; chưa phát thì giữ lại để gửi khi tab hiện lại. Giữ nguyên seen state theo UID, queue/cache, phân quyền và lease.
 - Thêm **Kiểm tra kết nối thông báo** trong Cài đặt hiển thị: project, UID đăng nhập/listener, trạng thái/lỗi, thời điểm snapshot server, số task chờ/hợp lệ, kiểm tra UID, số tab và số chưa xem. Đọc trạng thái trong worker, không thêm query/polling, không trả token hoặc nội dung task. Nút này chỉ được gọi từ popup tin cậy. Khi không có task chờ, UI nói rõ chưa có task để đối chiếu UID.
