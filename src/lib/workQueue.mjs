@@ -16,7 +16,7 @@ export function designOpenPatch(user,stamp,increment){
  return {linkClickCount:increment(1),lastDesignOpenedAt:stamp,updatedAt:stamp,updatedByUid:user.uid,updatedByName:user.displayName||null};
 }
 export function statusPatch(task,status,code,user,stamp){
- if(!user?.uid||!user.active||!['SALE','DESIGNER','ADMIN'].includes(user.role)||!transitions[task.status]?.includes(status))throw Error('Trạng thái công việc đã thay đổi hoặc không hợp lệ.');
+ if(!user?.uid||user.active!==true||!['SALE','DESIGNER','ADMIN'].includes(user.role)||!transitions[task.status]?.includes(status))throw Error('Trạng thái công việc đã thay đổi hoặc không hợp lệ.');
  const p={status,updatedAt:stamp,updatedByUid:user.uid,updatedByName:user.displayName||null};
  if(SALE_STATUSES.includes(status)){p.saleWaitingAt=stamp;if(!task.designCompletedAt||task.status==='DESIGNING')p.designCompletedAt=stamp;}
  if(status==='SAPO_ORDERED'){const v=String(code||'').trim();if(!v||v.length>100)throw Error('Nhập mã đơn Sapo hợp lệ.');p.sapoOrderCode=v;p.sapoOrderedAt=stamp;}

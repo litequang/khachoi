@@ -99,13 +99,18 @@ function queueRow(d){
 async function workRows(user,force=false){
   const id=queueKey(user.uid,user.role);
   let entry;try{entry=(await chrome.storage.session.get(id))[id];}catch{}
-  if(entry&&Date.now()-entry.time<TTL&&!force)return entry.rows;
+  if(entry&&Array.isArray(entry.rows)&&Date.now()-entry.time<TTL&&!force)return entry.rows;
   if(queueFlight?.id===id)return queueFlight.promise;
   const epoch=generation;
   const promise=getDocs(query(collection(db,'tasks'),where('status','in',canDesign(user.role)?ACTIVE_STATUSES:SALE_STATUSES))).then(async snap=>{
     if(epoch!==generation||auth.currentUser?.uid!==user.uid)throw Error('Phiên đã thay đổi.');
     const rows=snap.docs.map(queueRow).filter(t=>allowed(parseConversation(t.url)));
-    try{await chrome.storage.session.set({[id]:{time:Date.now(),rows}});}catch{}
+    const work=cacheQueue.catch(()=>{}).then(async()=>{
+      if(epoch!==generation||auth.currentUser?.uid!==user.uid)return;
+      await chrome.storage.session.set({[id]:{time:Date.now(),rows}});
+    });
+    cacheQueue=work;try{await work;}catch{}
+    if(epoch!==generation||auth.currentUser?.uid!==user.uid)throw Error('Phiên đã thay đổi.');
     return rows;
   }).finally(()=>{if(queueFlight?.promise===promise)queueFlight=null;});
   queueFlight={id,promise};return promise;
@@ -240,6 +245,9 @@ async function handle(m,sender) {
 }
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(!m || typeof m.type!=='string') return false;
-  handle(m,sender).then(data=>respond({ok:true,...data}),err=>respond({ok:false,error:err?.code?.startsWith('auth/')?'Không đăng nhập được. Kiểm tra tài khoản và mật khẩu.':err?.message||'Có lỗi xảy ra.'}));
+  handle(m,sender).then(data=>respond({ok:true,...data}),err=>{
+    const action={CREATE:'tạo task',OPEN_TASK:'mở task',NEXT_TASK:'mở task tiếp theo',SET_STATUS:'cập nhật trạng thái'}[m.type]||'đọc danh sách task';
+    respond({ok:false,operation:m.type,code:err?.code||null,error:err?.code==='permission-denied'?`Không có quyền ${action}. Vui lòng liên hệ quản trị viên.`:err?.code?.startsWith('auth/')?'Không đăng nhập được. Kiểm tra tài khoản và mật khẩu.':err?.message||'Có lỗi xảy ra.'});
+  });
   return true;
 });

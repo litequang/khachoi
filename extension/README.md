@@ -1,5 +1,14 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Bản 1.2.1 – sửa quyền hàng đợi công việc
+- Nền tảng: `feat/extension-work-queue`, commit tham chiếu `3f1057d`. Project thực tế là `khachoi`. Giữ nguyên giao diện nút nổi và workspace của V1.2.
+- Nguyên nhân đã tái hiện bằng Rules production trong emulator: SALE/DESIGNER vẫn tạo và đọc task được, nhưng Rules V1.1.1 chưa cho ghi `lastDesignOpenedAt`, `saleWaitingAt` hoặc trạng thái `WAITING_ORDER`. Vì vậy mở task/mở tiếp theo của DESIGNER và bàn giao trạng thái mới bị permission-denied; ADMIN thành công nhờ quyền quản trị.
+- Rules mới chỉ bổ sung các trường/thao tác workflow cần thiết. DESIGNER kế thừa quyền SALE. Mở thiết kế yêu cầu DESIGNER, tăng đúng một lượt, đúng UID và thời gian server; hỗ trợ bộ đếm legacy thiếu/null. Trường saleWaitingAt mới phải là thời gian server của trạng thái chờ; cập nhật trạng thái không được sửa đồng hồ thiết kế. Quyền admin restore và các trường dữ liệu cũ được giữ.
+- Lỗi permission trả thêm operation/code và mô tả thao tác bị chặn. Queue cache dùng cùng hàng chờ ghi với logout để tránh dữ liệu phiên cũ xuất hiện lại. Không thêm full scan/history polling; WORK chỉ đọc các trạng thái đang hoạt động, cache 60 giây; lịch sử theo cursor 20 task.
+- Kiểm thử: **33/33 extension**, **14/14 Rules emulator**, **5/5 Chromium smoke**, lint, build web và build extension đạt. Bao gồm tạo/mở/bàn giao của cả ba vai trò, ưu tiên task chưa mở cũ nhất rồi task đã mở lâu nhất, giao dịch ứng viên cũ, legacy counter, timestamp giả, SPA liên tục và chặn submit key cũ. Bộ test tham chiếu có lỗi ngoặc và assertion quota cũ chưa tính query workspace; đã sửa để kiểm tra riêng từng truy vấn có scope.
+- Trước deploy đã sao lưu cấu hình, Rules production, thông tin Hosting và **703 task** tại `E:\CODE\khachoi-backup-v1.2.1-20261204-100002`. Backup task một lần theo snapshot/cursor, gồm JSON khôi phục và raw Firestore để giữ đủ kiểu dữ liệu; nằm ngoài Git. Không chạy chuẩn hóa hay ghi task production khi kiểm thử.
+- Sản phẩm: `releases/KhachOi-Extension-v1.2.1.zip`, manifest ở gốc, version 1.2.1. Chrome trên PC đang nạp từ `E:\CODE\khachoi\extension-dist`, đã được cập nhật bởi build. Công cụ UI tự dừng do không xác định được URL Chrome để thực thi chính sách; chưa xác nhận bấm Reload trên Chrome cá nhân. Các kiểm thử browser dùng Chromium/profile riêng với Firebase giả lập, không tác động phiên Sapo thật.
+
 ## Bản 1.1.1
 - Tất cả vai trò hợp lệ của app: **ADMIN, SALE, DESIGNER** đều đăng nhập, xem và tạo task qua extension khi tài khoản đang hoạt động. Worker và Firestore Rules cùng cho phép DESIGNER tạo task có origin EXTENSION. Tài khoản khóa/thiếu hồ sơ/vai trò lạ vẫn bị chặn; không cấp thêm quyền quản trị.
 - Nút nổi có icon hội thoại SVG, nền xanh chuyển sắc, chữ dùng font hệ thống riêng và badge số task. Giữ kéo thả, tự giới hạn vị trí theo kích thước nút thực tế, hỗ trợ màn hình nhỏ, focus bàn phím và trạng thái aria-expanded. Cache/quota và truy vấn hội thoại giữ nguyên.
@@ -71,7 +80,7 @@ npm run test:smoke
 - Web mới đã lên production. Extension vẫn cần **duyệt riêng cho chuẩn hóa task cũ**, backup trước, chạy từng lô 150 và hoàn tất marker `conversationIndexV1.complete` trước khi dùng truy vấn hội thoại.
 
 ## Quy trình merge và triển khai lần sau — chỉ thực hiện sau khi người dùng duyệt
-1. Kiểm tra diff nhánh và nghiệm thu trên tài khoản test/hai shop. Tạo PR từ `feat/khachoi-sapo-extension` sang `main`; merge sau duyệt. Không áp dụng stash local của main vào PR này.
+1. Kiểm tra diff nhánh và nghiệm thu trên tài khoản test/hai shop. Merge `feat/extension-work-queue` vào `main` sau khi được duyệt và kiểm thử đạt. Không áp dụng stash local của main vào nhánh này.
 2. Tại checkout sạch của `main`: `git pull --ff-only`, `npm ci`, chạy lại các kiểm tra trên và build bằng config Firebase `khachoi`. Backup dữ liệu trước mọi thao tác chuẩn hóa/restore. Repo hiện không có `.firebaserc`; luôn truyền project rõ ràng.
 3. Sau khi được phép triển khai, chạy lần lượt:
    ```powershell
@@ -82,13 +91,13 @@ npm run test:smoke
    ```
    Không dùng `--force` để tự xóa indexes ngoài cấu hình; xem xét riêng nếu CLI đề nghị xóa. Xác nhận tất cả máy đã dùng web mới và đăng nhập SALE giữ nguyên quyền trước bước kế tiếp.
 4. **Xin duyệt riêng cho chuẩn hóa dữ liệu thật.** Sau khi duyệt, ADMIN mở Dữ liệu hệ thống, chạy từng lô tối đa 150 task trên một máy, không restore/ghi bằng bản web cũ đồng thời. Kiểm tra progress và chỉ tiếp tục lô sau; không quét lại từ đầu nếu đang dở. Extension chỉ truy vấn khi marker `system/conversationIndexV1.complete` là true.
-5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.1.1.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu ADMIN/SALE/DESIGNER, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
+5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.2.1.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu ADMIN/SALE/DESIGNER, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
 
 Đóng gói trên Windows sau `npm run build:extension`:
 ```powershell
 New-Item -ItemType Directory -Force releases
-Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.1.1.zip -Force
-Get-FileHash releases/KhachOi-Extension-v1.1.1.zip -Algorithm SHA256
+Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.2.1.zip -Force
+Get-FileHash releases/KhachOi-Extension-v1.2.1.zip -Algorithm SHA256
 ```
 ZIP đặt `manifest.json` ngay gốc; không chứa `.env`, node_modules hay source/tests. Bản ZIP là sản phẩm local, được ignore khỏi Git; các sửa mã nguồn và kiểm thử được commit lên nhánh.
 
@@ -97,4 +106,4 @@ Tài liệu đối chiếu: [Firebase Auth cho MV3](https://firebase.google.com/
 ## V1.2 – bảng công việc
 Giữ giao diện nút nổi V1.1.1. Sale/Designer/Admin xem bảng ngay cả khi chưa chọn khách. Designer/Admin có hàng đợi thiết kế; chỉ DESIGNER tính click như web cũ. Chưa mở xếp createdAt tăng dần, đã mở xếp lastDesignOpenedAt tăng dần (legacy fallback updatedAt), tie-break ID. Mở tiếp loại hội thoại hiện tại, kiểm tra click/trạng thái qua transaction, không khóa nhận việc. WAITING_ORDER là trạng thái mới. Dashboard, thống kê, backup và rules bổ sung. Chỉ tải nhóm đang hoạt động khi mở bảng, cache session 60s, làm mới thủ công; chưa realtime nền. Chuyển khách SPA giữ bảng đang mở, tải đúng key, bỏ phản hồi cũ; bảng đóng tra cache. Trước deploy cần build, lint, test, emulator, cập nhật web/rules đồng bộ và kiểm thử Sapo thực tế.
 
-V1.2 kiểm thử thêm: SPA A→B với sender URL cũ, từ chối key cũ, tạo task B, query hàng đợi theo status, sort và handoff. Không tuyên bố test đã chạy; cần chạy npm run test:extension, test:rules, test:smoke, lint và build tại PC trước deploy. Đồng bộ hàng đợi hiện theo mở bảng/focus/làm mới, không realtime tự động ở máy khác. Thông báo desktop chưa có.
+V1.2.1 đã chạy các bộ kiểm thử trên PC như ghi ở đầu tài liệu. Đồng bộ hàng đợi theo mở bảng/focus/làm mới, không realtime tự động ở máy khác. Thông báo desktop chưa có.

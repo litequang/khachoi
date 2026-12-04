@@ -11,12 +11,12 @@ const source = (await readFile(new URL('./worker.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\r?\n/gm, '').replaceAll('import.meta.env', 'env');
 
 function fixture(shared = {}) {
-  const state = Object.assign({ time: 1000, auth: { currentUser: { uid: 'sale' }, authStateReady: async () => {} }, storage: {}, reads: [], writes: [], tabUrl: url, failCache: false, role: 'SALE', active: true, ready: true }, shared);
+  const state = Object.assign({ time: 1000, auth: { currentUser: { uid: 'sale' }, authStateReady: async () => {} }, storage: {}, reads: [], writes: [], updates: [], navigations: [], tabUrl: url, failCache: false, role: 'SALE', active: true, ready: true }, shared);
   let listener;
   const sender = { id: 'ext', url, frameId: 0, tab: { id: 1 } };
   const storage = {
     async get(key) { if (state.failCache) throw new Error('cache unavailable'); return key === null ? {...state.storage} : {[key]: state.storage[key]}; },
-    async set(value) { if (state.failCache) throw new Error('cache unavailable'); Object.assign(state.storage, value); },
+    async set(value) { if (state.failCache) throw new Error('cache unavailable'); if(state.beforeCacheSet) await state.beforeCacheSet(value); Object.assign(state.storage, value); },
     async remove(keys) { for (const key of keys) delete state.storage[key]; }
   };
   vm.runInNewContext(source, {
@@ -25,14 +25,30 @@ function fixture(shared = {}) {
     doc: (_, collection, id) => ({ collection, id }), collection: (_, name) => name,
     where: (...args) => ({ type: 'where', args }), orderBy: (...args) => ({ type: 'order', args }),
     documentId: () => '__name__', limit: n => ({ type: 'limit', n }), startAfter: (...args) => ({ type: 'cursor', args }),
-    query: (collection, ...clauses) => ({ collection, clauses }), serverTimestamp: () => 'server-time',
-    async getDoc(ref) { state.reads.push(ref); return { data: () => ref.collection === 'users' ? { role: state.role, active: state.active, displayName: 'Sale' } : { complete: state.ready } }; },
+    query: (collection, ...clauses) => ({ collection, clauses }), serverTimestamp: () => state.time,
+    increment: n => ({ __increment: n }),
+    async runTransaction(_, action) {
+      const updates = [];
+      await action({
+        async get(ref) { state.reads.push(ref); if (state.onTxGet) await state.onTxGet(ref); const row = state.rows?.find(t => t.id === ref.id); return { data: () => row && { ...row } }; },
+        update(ref, patch) { updates.push({ ref, patch }); }
+      });
+      for (const { ref, patch } of updates) {
+        if (state.failWrite) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+        const row = state.rows.find(t => t.id === ref.id);
+        for (const [key, value] of Object.entries(patch)) row[key] = value?.__increment ? (typeof row[key] === 'number' ? row[key] : 0) + value.__increment : value;
+        state.updates.push({ id: ref.id, patch });
+      }
+    },
+    async getDoc(ref) { state.reads.push(ref); return { data: () => ref.collection === 'users' ? { role: state.role, active: state.active, displayName: 'Sale' } : ref.collection === 'tasks' ? state.rows?.find(t => t.id === ref.id) : { complete: state.ready } }; },
     async getDocs(q) {
       state.reads.push(q);
-      assert.ok(q.clauses.some(x => x.type === 'where' && (x.args[0] === 'conversationKey' || (x.args[0] === 'status' && x.args[1] === 'in' && x.args[2].every(s=>workQueue.ACTIVE_STATUSES.includes(s)))),'Every query must scope conversation or active workflow');
+      const scoped = q.clauses.some(x => x.type === 'where' && (x.args[0] === 'conversationKey' || (x.args[0] === 'status' && x.args[1] === 'in' && x.args[2].every(s => workQueue.ACTIVE_STATUSES.includes(s)))));
+      assert.ok(scoped, 'Every query must scope conversation or active workflow');
       if (state.delay) await state.delay;
       const rows = state.rows || [{ id: 'old', url:state.tabUrl, name: 'In tem', status: 'DESIGNING', conversationSortMs: 10 }];
-      const docs = rows.map(row => ({ id: row.id, data: () => row }));
+      const filtered = rows.filter(row => q.clauses.filter(c => c.type === 'where').every(c => c.args[1] === 'in' ? c.args[2].includes(row[c.args[0]]) : (row[c.args[0]] ?? (c.args[0] === 'conversationKey' ? conversation.parseConversation(row.url)?.conversationKey : undefined)) === c.args[2]));
+      const docs = filtered.map(row => ({ id: row.id, data: () => ({ ...row }) }));
       return { docs, size: docs.length };
     },
     async addDoc(_, data) { state.writes.push(data); return { id: 'new' }; },
@@ -41,7 +57,7 @@ function fixture(shared = {}) {
     chrome: {
       runtime: { id: 'ext', getURL: path => 'chrome-extension://ext/' + path, onMessage: { addListener: fn => { listener = fn; } } },
       storage: { session: storage, local: { set: async () => {} } },
-      tabs: { get: async () => ({ id: 1, url: state.tabUrl }), query: async () => [{ id: 1, url: state.tabUrl }], create: async () => {} }
+      tabs: { get: async () => ({ id: 1, url: state.tabUrl }), query: async () => [{ id: 1, url: state.tabUrl }], create: async ({ url }) => { state.navigations.push(url); }, update: async (_, { url }) => { state.navigations.push(url); state.tabUrl = url; } }
     }
   });
   const send = (message, from = sender) => new Promise(resolve => listener(message, from, resolve));
@@ -187,3 +203,72 @@ test('logout during a query cannot repopulate another session cache', async () =
 
 test('SPA change reads new conversation despite original sender URL; stale key rejected',async()=>{const f=fixture();f.state.tabUrl=url.replace('conversationId=A','conversationId=B');const b=conversation.parseConversation(f.state.tabUrl);assert.equal((await f.send({type:'CONTEXT',key:b.conversationKey})).conversation.conversationKey,b.conversationKey);assert.equal((await f.send({type:'CREATE',key:b.conversationKey,name:'B task'})).created,true);assert.equal(f.state.writes[0].url,f.state.tabUrl);assert.equal((await f.send({type:'CREATE',key:c.conversationKey,name:'stale'})).ok,false);});
 test('work queue reads only active status scope and shares TTL',async()=>{const f=fixture({role:'SALE',rows:[{id:'a',url,status:'WAITING_ORDER'}]});assert.equal((await f.send({type:'WORK'})).rows.length,1);assert.equal((await f.send({type:'WORK'})).ok,true);assert.equal(f.taskReads().length,1);assert.equal(f.taskReads()[0].clauses[0].args[2].join(','),'WAITING_DEPOSIT,WAITING_ORDER');});
+
+test('DESIGNER inherits SALE workspace/status actions; only explicit DESIGNER opens write design clock', async () => {
+  for (const role of ['SALE', 'DESIGNER', 'ADMIN']) {
+    const row = { id: 'queue-task', url, name: 'Queue task', status: 'DESIGNING', linkClickCount: 0, createdAt: 1 };
+    const f = fixture({ role, rows: [row] });
+    await f.send({ type: 'WORK' });
+    assert.equal(f.state.updates.length, 0, 'Viewing a queue never increments clicks');
+    const opened = await f.send({ type: 'OPEN_TASK', id: row.id, expectedStatus: 'DESIGNING' });
+    assert.equal(opened.opened, true, role + ': ' + opened.error);
+    assert.equal(row.linkClickCount, role === 'DESIGNER' ? 1 : 0);
+    assert.equal(row.lastDesignOpenedAt, role === 'DESIGNER' ? f.state.time : undefined);
+    const designClock = row.lastDesignOpenedAt;
+    for (const status of ['WAITING_DEPOSIT', 'WAITING_ORDER', 'SAPO_ORDERED']) {
+      const result = await f.send({ type: 'SET_STATUS', id: row.id, expectedStatus: row.status, status, code: 'SO123' });
+      assert.equal(result.changed, true, role + ': ' + result.error);
+      assert.equal(row.lastDesignOpenedAt, designClock);
+    }
+  }
+});
+
+test('next task prioritizes unopened oldest then oldest design open and skips current conversation', async () => {
+  const u = id => url.replace('conversationId=A', 'conversationId=' + id);
+  const rows = [
+    { id: 'seen-new', url: u('seen-new'), status: 'DESIGNING', linkClickCount: 2, createdAt: 1, lastDesignOpenedAt: 200 },
+    { id: 'fresh-new', url: u('fresh-new'), status: 'DESIGNING', linkClickCount: 0, createdAt: 30 },
+    { id: 'seen-old', url: u('seen-old'), status: 'DESIGNING', linkClickCount: 1, createdAt: 1, lastDesignOpenedAt: 10 },
+    { id: 'fresh-old', url: u('fresh-old'), status: 'DESIGNING', linkClickCount: 0, createdAt: 20 },
+    { id: 'waiting', url: u('waiting'), status: 'WAITING_ORDER', linkClickCount: 0, createdAt: 0 }
+  ];
+  const f = fixture({ role: 'DESIGNER', rows });
+  for (const expected of ['fresh-old', 'fresh-new', 'seen-old', 'seen-new']) {
+    const result = await f.send({ type: 'NEXT_TASK' });
+    assert.equal(result.opened, true, result.error);
+    assert.equal(f.state.navigations.at(-1), u(expected));
+  }
+  assert.equal(f.state.updates.length, 4);
+  assert.equal(rows.find(t => t.id === 'waiting').linkClickCount, 0);
+  const sale = fixture({ role: 'SALE', rows });
+  assert.equal((await sale.send({ type: 'NEXT_TASK' })).ok, false);
+  assert.equal(sale.state.navigations.length, 0);
+});
+
+test('stale next-task candidate and permission failures cannot navigate or report success', async () => {
+  const target = { id: 'target', url: url.replace('conversationId=A','conversationId=B'), status: 'DESIGNING', linkClickCount: 0, createdAt: 1 };
+  const f = fixture({ role: 'DESIGNER', rows: [target], onTxGet: () => { target.status = 'WAITING_ORDER'; } });
+  assert.equal((await f.send({ type: 'NEXT_TASK' })).ok, false);
+  assert.equal(f.state.updates.length, 0);
+  assert.equal(f.state.navigations.length, 0);
+  const forbidden = fixture({ role: 'DESIGNER', rows: [{ ...target, status: 'DESIGNING' }], failWrite: true });
+  const failure = await forbidden.send({ type: 'NEXT_TASK' });
+  assert.equal(failure.operation, 'NEXT_TASK');
+  assert.equal(failure.code, 'permission-denied');
+  assert.match(failure.error, /mở task tiếp theo/);
+  assert.equal(forbidden.state.navigations.length, 0);
+});
+
+test('logout waits for pending queue cache writes and leaves no previous account cache', async () => {
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const writing = new Promise(resolve => { entered = resolve; });
+  const f = fixture({ role: 'DESIGNER', beforeCacheSet: async () => { entered(); await gate; } });
+  const work = f.send({ type: 'WORK' });
+  await writing;
+  const logout = f.send({ type: 'LOGOUT' }, f.popup);
+  release();
+  await logout;
+  assert.equal((await work).ok, false);
+  assert.equal(Object.keys(f.state.storage).length, 0);
+});
