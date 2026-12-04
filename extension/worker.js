@@ -178,9 +178,9 @@ async function orderFlow(m,ctx,user,sender,trusted){
    if(!task||task.status!=='WAITING_ORDER'||(!current.all&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
    const live=await context(sender,trusted,ctx.tabId,true);
    if(live.conversation?.conversationKey!==current.key)throw Error('Hội thoại đã thay đổi.');
-   tx.update(ref,statusPatch(task,'SAPO_ORDERED',m.code,user,serverTimestamp()));
+   tx.update(ref,statusPatch(task,m.type==='REJECT_ORDER'?'NO_ORDER':'SAPO_ORDERED',m.code,user,serverTimestamp()));
  });
- await putFlow(user.uid,ctx.tabId,{...current,id:null,started:true,resume:false});
+ try{await putFlow(user.uid,ctx.tabId,{...current,id:null,started:true,resume:false});}catch{}
  await invalidateWork(user,parseConversation(task.url));return {changed:true};
 }
 async function handle(m,sender) {
@@ -213,7 +213,7 @@ async function handle(m,sender) {
     const flow=uid&&await getFlow(uid,ctx.tabId);
     return {resume:!!(flow?.resume&&flow.key===ctx.conversation?.conversationKey),flow:flow?.key===ctx.conversation?.conversationKey?flow:null};
   }
-  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','FINISH_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
+  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
     const ctx=await context(sender,trusted,m.tabId,true);
     const user=await profile(m.type!=='WORK');
     if(!user)return {user:null,rows:[]};
@@ -222,7 +222,7 @@ async function handle(m,sender) {
       return {user:{name:user.displayName,role:user.role,uid:user.uid},rows,flow:await getFlow(user.uid,ctx.tabId)};
     }
     const currentUid=user.uid;
-    if(['NEXT_ORDER','FINISH_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
+    if(['NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
       const lock=flowKey(user.uid,ctx.tabId);if(flowLocks.has(lock))throw Error('Đang xử lý, vui lòng thử lại.');flowLocks.add(lock);
       try{return await orderFlow(m,ctx,user,sender,trusted);}finally{flowLocks.delete(lock);}
     }

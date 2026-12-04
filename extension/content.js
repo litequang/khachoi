@@ -6,11 +6,11 @@ host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:21
 const root=host.attachShadow({mode:'closed'});
 const style=document.createElement('style');style.textContent=css;
 const wrap=document.createElement('div');
-wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span></button><section class="panel" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form><div id="msg" role="status" class="muted"></div><div id="workspace"></div><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
+wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span></button><section class="panel fixed-main" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><div class="create-slot"><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form></div><div id="msg" role="status" class="work-toast" hidden></div><div id="workspace"></div><aside id="work-side" class="panel work-side" hidden></aside><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
 let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,badgeExpiry=0;
-const workspace=mountWorkspace($('workspace'),{getContext:()=>current,onError:e=>message(e,true),onChanged:()=>load(true)});
+const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').click():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:()=>load(true)});
 function chatPage(raw){try{const u=new URL(raw);return /^\/admin\/apps\/socials?-channel\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(u.pathname);}catch{return false;}}
 function place() {
   if(settings.position) {
@@ -20,19 +20,21 @@ function place() {
     host.style.left=x+'px';host.style.top=y+'px';host.style.right='auto';host.style.bottom='auto';
   } else {host.style.left='auto';host.style.top='auto';host.style.right='18px';host.style.bottom='90px';}
   const r=host.getBoundingClientRect();
-  $('panel').style.right=r.right<350?'auto':'0';$('panel').style.left=r.right<350?'0':'auto';
-  const below=r.top<Math.min(440,innerHeight/2);
-  $('panel').style.bottom=below?'auto':'100%';$('panel').style.top=below?'100%':'auto';
-  $('panel').style.maxHeight=Math.max(120,below?innerHeight-r.bottom-16:r.top-16)+'px';
-  $('panel').style.overflow='auto';
+  const width=Math.min(320,innerWidth-16),height=Math.min(535,innerHeight-16);
+  const x=Math.max(8,Math.min(r.right-width,innerWidth-width-8));
+  const y=r.top>=height+16?r.top-height-8:Math.min(r.bottom+8,innerHeight-height-8);
+  Object.assign($('panel').style,{position:'fixed',width:width+'px',height:height+'px',left:x+'px',top:Math.max(8,y)+'px',right:'auto',bottom:'auto',margin:'0',maxHeight:'none',overflow:'visible'});
+  const side=$('work-side'),sw=Math.min(330,innerWidth-16);
+  const sx=x>=sw+16?x-sw-8:x+width+sw+8<=innerWidth?x+width+8:x;
+  Object.assign(side.style,{position:'fixed',left:sx+'px',top:Math.max(8,y)+'px',width:(sx===x?width:sw)+'px',height:height+'px'});
 }
-function message(value,error=false){$('msg').textContent=value;$('msg').className=error?'error':'notice';}
+let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('msg').textContent=value;$('msg').className='work-toast '+(error?'error':'notice');$('msg').hidden=!value;if(value)toastTimer=setTimeout(()=>{$('msg').hidden=true;},4500);}
 function closePanel(){$('panel').hidden=true;$('toggle').setAttribute('aria-expanded','false');}
-function clear() {badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
+function clear() {$('who').textContent='';badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
   $('login').hidden=!!data.user;$('form').hidden=!data.user||!data.conversation;$('actions').hidden=!data.user||!data.conversation;
-  $('count').hidden=!settings.count||!data.user;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
+  $('count').hidden=!settings.count||!data.user||!data.conversation;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
   // Use the cache's original expiry, including when CONTEXT was a cache hit.
   // Looking at history must not extend the badge's lifetime.
   void badge();
@@ -54,9 +56,10 @@ async function badge() {
 $('history').onclick=async()=>{
   if(historyBusy||!current?.user)return;
   const captured=epoch;historyBusy=true;$('history').disabled=true;
-  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});if(captured!==epoch)return;historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');}
+  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});if(captured!==epoch)return;historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');workspace.contextChanged();}
   catch(e){if(captured===epoch)message(e.message,true);}finally{historyBusy=false;$('history').disabled=false;}
 };
+async function resume(){try{const r=await send({type:'RESUME_FLOW'});if(r.resume&&settings.floating&&chatPage(location.href)){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place();await load();await workspace.reload();}}catch{}}
 function check() {
   if(badgeExpiry&&Date.now()>=badgeExpiry){$('count').hidden=true;badgeExpiry=0;}
   if(!host.isConnected) document.documentElement.append(host);
@@ -66,7 +69,7 @@ function check() {
   }
   host.style.display=chatPage(url)&&settings.floating?'block':'none';
 }
-chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key&&settings.floating)void badge();});
+chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key&&settings.floating){void badge();void resume();}});
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.workRevision&&!$('panel').hidden){void workspace.reload();}if(area==='local'&&changes.authRevision){epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();$('count').hidden=true;if(key&&settings.floating)void badge();}});
 setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',place);
 window.addEventListener('focus',()=>{check();if(!settings.floating||!chatPage(location.href))return;if($('panel').hidden){if(key)void badge();}else{void load();void workspace.reload();}});
