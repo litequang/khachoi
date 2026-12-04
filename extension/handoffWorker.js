@@ -2,13 +2,13 @@ import {getFirestore,collection,query,where,onSnapshot} from 'firebase/firestore
 import {reconcileHandoffs,acknowledgeHandoffs,unannouncedHandoffs,markHandoffsAnnounced} from './handoffState.mjs';
 import {waitingTime} from '../src/lib/workQueue.mjs';
 export function installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation}){
- const ports=new Map();let uid=null,stop=null,epoch=0,rows=[],state=null,summary=null,chain=Promise.resolve(),timer=null,lastAlert=0,retryAt=0,displayName='',status='connecting',errorCode='',delivery=null,deliverySeq=0;
+ const ports=new Map();let uid=null,stop=null,epoch=0,rows=[],state=null,summary=null,chain=Promise.resolve(),timer=null,lastAlert=0,retryAt=0,displayName='',status='connecting',errorCode='',delivery=null,deliverySeq=0,lastServerSnapshotAt=null,serverRows=0,uidMatches=null;
  const key=u=>'handoffSeenV1:'+u;
  function send(port,message){try{port.postMessage(message);return true;}catch{return false;}}
  function payload(){return {type:'handoff',summary:summary?{...summary,displayName}:null,status,errorCode};}
  function publish(){for(const port of ports.keys())send(port,payload());}
  function cancel(){
-  epoch++;stop?.();stop=null;uid=null;displayName='';rows=[];state=null;summary=null;clearTimeout(timer);timer=null;delivery=null;retryAt=0;lastAlert=0;status='connecting';errorCode='';publish();
+  epoch++;stop?.();stop=null;uid=null;displayName='';rows=[];state=null;summary=null;lastServerSnapshotAt=null;serverRows=0;uidMatches=null;clearTimeout(timer);timer=null;delivery=null;retryAt=0;lastAlert=0;status='connecting';errorCode='';publish();
  }
  function serialize(fn){chain=chain.catch(()=>{}).then(fn);return chain;}
  function activePort(){return [...ports].filter(([,p])=>p.visible).sort((a,b)=>b[1].focused-a[1].focused||b[1].at-a[1].at)[0]?.[0];}
@@ -40,6 +40,7 @@ export function installHandoffWorker({app,auth,profile,supportedPage,allowed,par
     if(snap.metadata.fromCache){if(captured===epoch&&status!=='ready'){status='connecting';publish();}return;}
     void serialize(async()=>{
      if(captured!==epoch||auth.currentUser?.uid!==currentUid)return;
+     lastServerSnapshotAt=Date.now();serverRows=snap.size;uidMatches=snap.docs.every(d=>d.data().createdByUid===currentUid);
      rows=snap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>allowed(parseConversation(t.url))).map(t=>({id:t.id,status:t.status,createdByUid:t.createdByUid,updatedByUid:t.updatedByUid,saleWaitingAt:waitingTime(t)}));
      const next=reconcileHandoffs(state,rows,currentUid);state=next.state;summary=next.summary;status='ready';errorCode='';
      await chrome.storage.local.set({[storeKey]:state}).catch(()=>{});
@@ -82,5 +83,6 @@ export function installHandoffWorker({app,auth,profile,supportedPage,allowed,par
   send(port,payload());void serialize(ensure).catch(()=>{status='error';errorCode='connection';publish();});
  });
  chrome.storage.onChanged?.addListener((changes,area)=>{if(area==='local'&&changes.authRevision){cancel();void serialize(ensure).catch(()=>{});}});
- return {stop:cancel};
+ // Read-only diagnostics: no extra query, task content, token or persistent log.
+ return {stop:cancel,diagnostics:()=>({projectId:app.options.projectId,accountUid:auth.currentUser?.uid||null,listenerUid:uid,status,errorCode,lastServerSnapshotAt,serverRows,eligibleRows:rows.length,uidMatches,connectedTabs:ports.size,visibleTabs:[...ports.values()].filter(p=>p.visible).length,unread:(summary?.newDeposit||0)+(summary?.newOrder||0)})};
 }

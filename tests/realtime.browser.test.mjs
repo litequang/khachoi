@@ -8,7 +8,7 @@ import {chromium} from 'playwright';
 
 // Two disposable Chrome profiles and local Firebase only. Never load the user's
 // Chrome profile, production credentials or production task data.
-test('two Chrome MV3 sessions deliver personalized DESIGNER → SALE notifications over Firestore', {timeout:60000},async()=>{
+test('Chrome MV3 handoffs: closed/open workspace, hidden tab recovery, tab switch, preview and diagnostics (emulator)', {timeout:90000},async()=>{
  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8085');
  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST,'127.0.0.1:9095');
  const project='demo-khachoi-review',password='emulator-password-123',stamp=Date.now();
@@ -28,8 +28,11 @@ test('two Chrome MV3 sessions deliver personalized DESIGNER → SALE notificatio
   const manifest=JSON.parse(await readFile(join(ext,'manifest.json'),'utf8'));
   manifest.host_permissions.push('http://127.0.0.1/*');
   await writeFile(join(ext,'manifest.json'),JSON.stringify(manifest));
-  // Test-only endpoints and open shadow root; distributed output stays intact.
-  await writeFile(join(ext,'content.js'),(await readFile(join(ext,'content.js'),'utf8')).replace('mode:"closed"','mode:"open"'));
+  // Headless Chrome keeps tabs visible. Drive visibility events explicitly in
+  // this test-only copy; physical-browser focus remains a separate acceptance check.
+  const content=(await readFile(join(ext,'content.js'),'utf8')).replace('mode:"closed"','mode:"open"');
+  assert.ok(content.includes('document.visibilityState'));
+  await writeFile(join(ext,'content.js'),content.replaceAll('document.visibilityState','(document.documentElement.dataset.testVisibility||document.visibilityState)'));
   const source=resolve('extension/worker.js');
   await build({configFile:false,root:resolve('extension'),envDir:false,publicDir:false,logLevel:'error',plugins:[{name:'local-firebase-only',transform(code,id){
    if(id.replaceAll('\\','/')!==source.replaceAll('\\','/'))return;
@@ -43,6 +46,11 @@ test('two Chrome MV3 sessions deliver personalized DESIGNER → SALE notificatio
    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
    await popup.locator('#username').fill(user.username);await popup.locator('#password').fill(password);await popup.locator('#login button').click();
    await popup.waitForFunction(name=>document.querySelector('#who').textContent.includes(name),user.displayName);
+   await popup.locator('details summary').click();await popup.locator('#handoffPreview').click();
+   await popup.locator('#handoffPreviewPanel').waitFor({state:'visible'});
+   assert.ok((await popup.locator('#handoffPreviewPanel .handoff-copy strong').textContent()).includes(user.displayName.split(' ').at(-1)));
+   await popup.locator('#handoffPreviewPanel .handoff-close').click();
+   await popup.locator('details summary').click();
    await context.route('https://'+host+'/**',r=>r.fulfill({contentType:'text/html',body:'<html><body>Isolated Sapo fixture</body></html>'}));
    const sapo=await context.newPage(),url=`https://${host}/admin/apps/${host.endsWith('.mysapo.net')?'social-channel/social':'socials-channel/facebook'}/all?conversationId=realtime-${stamp}`;
    await sapo.goto(url);
@@ -53,19 +61,38 @@ test('two Chrome MV3 sessions deliver personalized DESIGNER → SALE notificatio
   const s=await session(sale,'in-dongduong.mysapogo.com'),d=await session(designer,'tui-giay-banh-mi-ha-noi.mysapo.net');
   // Wait for the server-confirmed initial baseline, not a sleep-based guess.
   await s.popup.waitForFunction(async uid=>(await chrome.storage.local.get('handoffSeenV1:'+uid))['handoffSeenV1:'+uid],sale.uid);
+  const diagnostic=await s.send({type:'HANDOFF_DIAGNOSTICS'});assert.equal(diagnostic.diagnostics.status,'ready');assert.equal(diagnostic.diagnostics.accountUid,sale.uid);assert.equal(diagnostic.diagnostics.listenerUid,sale.uid);assert.equal(diagnostic.diagnostics.uidMatches,true);assert.ok(diagnostic.diagnostics.lastServerSnapshotAt>0);
+  await s.popup.locator('details summary').click();await s.popup.locator('#handoffDiagnostics').click();
+  assert.ok((await s.popup.locator('#handoffDiagnosticsResult').textContent()).includes('Snapshot server:'));
+  assert.ok((await s.popup.locator('#handoffDiagnosticsResult').textContent()).includes(sale.uid));
+  await s.popup.locator('details summary').click();
+  await s.sapo.bringToFront();
   const current=await s.send({type:'CONTEXT'});assert.equal(current.ok,true,current.error);
   const created=await s.send({type:'CREATE',key:current.conversation.conversationKey,name:'Realtime emulator task'});assert.equal(created.created,true,created.error);
   const id=created.rows[0].id,key=current.conversation.conversationKey;
-  for(const [status,group,previous] of [['WAITING_DEPOSIT','deposit','DESIGNING'],['WAITING_ORDER','order','WAITING_DEPOSIT']]){
+  let receive=s.sapo;
+  for(const [status,group,previous,mode] of [['WAITING_DEPOSIT','deposit','DESIGNING','closed'],['WAITING_ORDER','order','WAITING_DEPOSIT','open'],['WAITING_DEPOSIT','deposit','WAITING_ORDER','hidden'],['WAITING_ORDER','order','WAITING_DEPOSIT','switch']]){
+   let background;
+   if(mode==='hidden'||mode==='switch'){
+    background=await s.context.newPage();await background.goto('about:blank');await background.bringToFront();
+    await receive.evaluate(()=>{document.documentElement.dataset.testVisibility='hidden';document.dispatchEvent(new Event('visibilitychange'));});
+   }
    const result=await d.send({type:'SET_STATUS',id,expectedStatus:previous,status});assert.equal(result.changed,true,result.error);
-   await s.sapo.locator('.handoff-badge.'+group).waitFor();
-   const notice=s.sapo.locator('#handoff-notice');await notice.waitFor({state:'visible'});
+   await receive.locator('.handoff-badge.'+group).waitFor();
+   if(background){
+    assert.equal(await receive.locator('#handoff-notice').isVisible(),false,'do not consume animation while the tab is hidden');
+    if(mode==='switch'){
+     receive=await s.context.newPage();await receive.goto(s.url+'-second-tab');await receive.locator('#toggle').waitFor();
+    }else {await receive.bringToFront();await receive.evaluate(()=>{delete document.documentElement.dataset.testVisibility;document.dispatchEvent(new Event('visibilitychange'));});}
+   }
+   const notice=receive.locator('#handoff-notice');await notice.waitFor({state:'visible'});
    assert.ok((await notice.locator('.handoff-copy strong').textContent()).includes('Dung'));
    assert.ok(!(await notice.textContent()).includes('Hùng'));
    await notice.locator('.handoff-item.'+group).click();
-   await s.sapo.locator('#work-side .work-row').filter({hasText:'Realtime emulator task'}).waitFor();
-   await s.sapo.locator('.handoff-badge.'+group).waitFor({state:'hidden'});
-   await s.sapo.locator('#close').click();
+   await receive.locator('#work-side .work-row').filter({hasText:'Realtime emulator task'}).waitFor();
+   await receive.locator('.handoff-badge.'+group).waitFor({state:'hidden'});
+   if(mode!=='closed')await receive.locator('#close').click();
+   if(background)await background.close();
   }
   await s.sapo.reload();
   await s.sapo.locator('#toggle').waitFor();

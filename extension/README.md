@@ -1,5 +1,21 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Bản 1.4.2 – chờ nghiệm thu realtime production
+- Tích hợp `4f16d09` từ `feat/extension-handoff-notice`. Sửa các nhánh code 1.4.1 chặn hoạt hình khi bảng đang mở hoặc không có tab `hasFocus()`. Chỉ đánh dấu đã phát sau khi tab xác nhận thực sự hiển thị; chưa phát thì giữ lại để gửi khi tab hiện lại. Giữ nguyên seen state theo UID, queue/cache, phân quyền và lease.
+- Thêm **Kiểm tra kết nối thông báo** trong Cài đặt hiển thị: project, UID đăng nhập/listener, trạng thái/lỗi, thời điểm snapshot server, số task chờ/hợp lệ, kiểm tra UID, số tab và số chưa xem. Đọc trạng thái trong worker, không thêm query/polling, không trả token hoặc nội dung task. Nút này chỉ được gọi từ popup tin cậy. Khi không có task chờ, UI nói rõ chưa có task để đối chiếu UID.
+- Production `khachoi`: index `createdByUid ASC + status ASC` (`CICAgJim14AK`) và hai index cũ đều **READY**, xác nhận qua Firebase CLI ngày 04/12/2026. Rules vẫn là `244f8382-454c-4921-8da3-58b8d1ed5dea`; không deploy lại Rules/Indexes/Hosting, không ghi task production.
+- **61/61 extension, 20/20 Rules, 15/15 smoke, 1/1 realtime emulator**, lint và build extension production đạt. Hai Chrome profile tạm kiểm tra preview đúng tên, diagnostics nhận snapshot server emulator, bảng đóng/mở, nhận bù khi quay lại và tab Sale thứ hai. Trạng thái tab nền được mô phỏng bằng visibility event trong bản test vì headless Chrome luôn báo visible. Các kết quả này **không xác minh realtime production**.
+- Máy hiện tại có Chrome Default và Edge Default cùng nạp `E:\CODE\khachoi\releases\KhachOi-Extension-v1.4.1`, extension ID `ibmkoleifdkncfakampfjjlmfdfmfifl`. Đã sao chép/đối chiếu từng file build 1.4.2 vào đúng thư mục đang nạp, giữ nguyên đường dẫn/ID để giữ phiên. Tên thư mục cũ vẫn là 1.4.1, manifest bên trong là 1.4.2. Cần Reload ở **cả Chrome và Edge**, rồi tải lại mọi tab Sapo; chưa xác nhận runtime sau Reload.
+- ZIP `releases/KhachOi-Extension-v1.4.2.zip`: 238.513 byte, 6 file khớp từng byte với `extension-dist`, manifest tại gốc; SHA256 `28C1FC4F20FC686550A1365AF0F750E609FB0D81088218B5EB5CD2882A12E86A`. Config và thư mục cài cũ đã sao lưu ở `E:\CODE\khachoi-backup-v1.4.2-20261204-160832`; `.env` không đổi.
+- **Chưa merge main.** Computer Use bị chặn vì không xác định chắc chắn URL trình duyệt; người dùng đang đăng nhập trên hai trình duyệt và yêu cầu chuẩn bị bản cài để tự test. Chưa xác nhận snapshot/UID task/thông báo trong các phiên production này. Nút Thử thông báo chỉ chứng minh phần hiển thị, không chứng minh realtime.
+
+Nghiệm thu trên hai phiên production trước khi merge:
+1. Reload tiện ích tại `chrome://extensions` và `edge://extensions`, kiểm tra version **1.4.2**, tải lại Sapo.
+2. Ở tài khoản SALE, mở Cài đặt hiển thị → **Kiểm tra kết nối thông báo**. Cần project `khachoi`, kết nối `ready`, có thời điểm snapshot server, UID đăng nhập trùng UID listener. Bấm **Thử thông báo** để kiểm tra phần hiển thị.
+3. Dùng task do chính Sale đó tạo; Thiết kế chuyển sang Đợi cọc/Đợi lên đơn. Task cũ trên lần cài đầu là baseline, vì vậy phải phát sinh một lần chuyển trạng thái mới. Sale tự đổi trạng thái sẽ không tự nhận thông báo.
+4. Kiểm tra ba lần chuyển mới: bảng Sale đóng, bảng mở và Sale ở tab nền rồi quay lại/chuyển sang tab Sapo khác. Thông báo phải đúng tên Sale; badge còn đến khi xem đúng nhóm, không tự mất khi chỉ đổi tab.
+5. Gửi kết quả và nội dung mục kiểm tra kết nối nếu lỗi; đối chiếu UID task cụ thể qua query production được giới hạn theo UID trước khi sửa dữ liệu hoặc merge main.
+
 ## Bản 1.4.1 – thông báo bàn giao cá nhân hóa
 - Tích hợp `feat/extension-handoff-notice` tại `08ed572`, kế thừa main `f4a1259`: giữ quyền SALE hỗ trợ lên đơn, lease/transaction, chọn task rõ ràng, icon và giao diện cố định trên PC. Không thay đổi Rules hoặc nghiệp vụ lên đơn trong lần tích hợp này.
 - **59/59 extension, 20/20 Rules emulator, 15/15 smoke và 1/1 realtime Chrome MV3** đạt; lint, build web và extension production đạt. Build web còn cảnh báo kích thước chunk cũ, không chặn build.

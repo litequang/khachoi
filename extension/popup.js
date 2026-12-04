@@ -17,4 +17,12 @@ $('refresh').onclick=()=>{void load(true);void workspace.reload(true);};
 async function init(){const r=await chrome.storage.local.get('settings');settings={...defaults,...r.settings};for(const key of ['floating','count','autoClose','handoffAnimation']){$(key).checked=settings[key];$(key).onchange=async()=>{const latest=await chrome.storage.local.get('settings');settings={...defaults,...latest.settings,[key]:$(key).checked};await chrome.storage.local.set({settings});};}$('reset').onclick=async()=>{const latest=await chrome.storage.local.get('settings');settings={...defaults,...latest.settings,position:null};await chrome.storage.local.set({settings});msg('Đã khôi phục vị trí.');};await load();await workspace.reload();}
 const preview=mountHandoffNotice($('handoffPreviewPanel'),$('handoffPreviewBadges'),{motion:()=>settings.handoffAnimation!==false,onOpen:()=>preview.dismiss()});
 $('handoffPreview').onclick=()=>{preview.update({displayName:data?.user?.name||'Sale',deposit:3,order:5,newDeposit:2,newOrder:1,items:[]},true);};
+const diagnosticButton=document.createElement('button'),diagnosticText=document.createElement('pre');
+diagnosticButton.type='button';diagnosticButton.id='handoffDiagnostics';diagnosticButton.textContent='Kiểm tra kết nối thông báo';
+diagnosticText.id='handoffDiagnosticsResult';diagnosticText.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 system-ui;margin:6px 0';diagnosticText.hidden=true;
+$('handoffPreview').after(diagnosticButton,diagnosticText);
+diagnosticButton.onclick=async()=>{diagnosticButton.disabled=true;try{
+ const {diagnostics:d}=await send({type:'HANDOFF_DIAGNOSTICS'});
+ diagnosticText.textContent=['Project: '+(d.projectId||'—'),'UID đăng nhập: '+(d.accountUid||'—'),'UID listener: '+(d.listenerUid||'—'),'Kết nối: '+d.status+(d.errorCode?' ('+d.errorCode+')':''),'Snapshot server: '+(d.lastServerSnapshotAt?new Date(d.lastServerSnapshotAt).toLocaleString('vi-VN'):'Chưa nhận'),'Task chờ trên server / hợp lệ: '+(d.serverRows??0)+' / '+(d.eligibleRows??0),'Đúng UID: '+(d.uidMatches===null||d.uidMatches===undefined?'Chưa xác minh':d.serverRows===0?'Chưa có task chờ để đối chiếu':d.uidMatches?'Có':'Không'),'Tab kết nối / đang hiện: '+(d.connectedTabs??0)+' / '+(d.visibleTabs??0),'Chưa xem: '+(d.unread??0),'SALE cần mở Sapo để kết nối; DESIGNER không nhận thông báo Sale.'].join('\n');diagnosticText.hidden=false;
+ }catch(e){msg(e.message,true);}finally{diagnosticButton.disabled=false;}};
 void init();

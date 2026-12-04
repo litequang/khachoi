@@ -89,6 +89,12 @@ test('navigation badge uses session cache only; popup cache survives worker rest
   assert.equal(restarted.taskReads().length, 3);
 });
 
+test('handoff diagnostics require the trusted popup and do not query tasks',async()=>{
+ const f=fixture();assert.equal((await f.send({type:'HANDOFF_DIAGNOSTICS'})).ok,false);
+ const result=await f.send({type:'HANDOFF_DIAGNOSTICS'},f.popup);
+ assert.equal(result.ok,true);assert.equal(result.diagnostics.status,'unavailable');assert.equal(f.state.reads.length,0);
+});
+
 test('concurrent popup loads coalesce task queries', async () => {
   const f = fixture();
   const results = await Promise.all([f.send({ type: 'CONTEXT' }), f.send({ type: 'CONTEXT' })]);

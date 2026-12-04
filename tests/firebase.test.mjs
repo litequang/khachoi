@@ -321,7 +321,7 @@ test('realtime DESIGNER to SALE handoff broadcasts across tabs, uses recipient n
  const previousChrome=globalThis.chrome, stored={}, ports=[], connect=[], changed=[];
  const wait=async predicate=>{const deadline=Date.now()+10000;while(Date.now()<deadline){if(predicate())return;await new Promise(r=>setTimeout(r,25));}assert.fail('Timed out waiting for realtime handoff');};
  const event=()=>{const handlers=[];return {addListener:f=>handlers.push(f),fire:m=>handlers.forEach(f=>f(m))};};
- const port=()=>{const p={name:'khachoi-handoff',sender:{id:'test-extension',frameId:0,url},onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}};ports.push(p);connect.forEach(f=>f(p));p.onMessage.fire({type:'ping',visible:true});return p;};
+ const port=(focused=true)=>{const p={name:'khachoi-handoff',sender:{id:'test-extension',frameId:0,url},onMessage:event(),onDisconnect:event(),messages:[],postMessage(m){this.messages.push(m);}};ports.push(p);connect.forEach(f=>f(p));p.onMessage.fire({type:'ping',visible:true,focused});return p;};
  globalThis.chrome={runtime:{id:'test-extension',onConnect:{addListener:f=>connect.push(f)}},storage:{local:{get:async key=>({[key]:stored[key]}),set:async value=>Object.assign(stored,value)},onChanged:{addListener:f=>changed.push(f)}}};
  await updateDoc(doc(sale.db,'users',sale.uid),{displayName:'Nguyễn Thị Dung'});
  const id='realtime-handoff',other='realtime-other',ref=doc(designer.db,'tasks',id);
@@ -330,17 +330,19 @@ test('realtime DESIGNER to SALE handoff broadcasts across tabs, uses recipient n
  const install=()=>installHandoffWorker({app:sale.auth.app,auth:sale.auth,profile:async()=>sale.auth.currentUser?{uid:sale.uid,...(await getDoc(doc(sale.db,'users',sale.uid))).data()}:null,supportedPage:raw=>raw===url,allowed:()=>true,parseConversation:()=>({})});
  let service;
  try{
-  service=install();const first=port(),second=port();
+  service=install();const first=port(false),second=port(true);
   await wait(()=>first.messages.some(m=>m.summary));
   const baseline=first.messages.at(-1).summary;
   let task=(await getDoc(ref)).data();
   await updateDoc(ref,statusPatch(task,'WAITING_DEPOSIT','',{uid:designer.uid,active:true,role:'DESIGNER'},serverTimestamp()));
   await wait(()=>first.messages.at(-1)?.summary?.items.some(t=>t.id===id));
   const deposit=first.messages.at(-1).summary;
+  const diagnostic=service.diagnostics();assert.equal(diagnostic.status,'ready');assert.equal(diagnostic.uidMatches,true);assert.equal(diagnostic.listenerUid,sale.uid);assert.ok(diagnostic.lastServerSnapshotAt>0);
   assert.equal(deposit.displayName,'Nguyễn Thị Dung');
   assert.equal(deposit.newDeposit,baseline.newDeposit+1);
   assert.ok(createMessagePicker(()=>0)(deposit,deposit.displayName).title.includes('Dung'));
   await wait(()=>second.messages.some(m=>m.animate));
+  second.onMessage.fire({type:'shown',deliveryId:second.messages.find(m=>m.animate).deliveryId});
   assert.equal(first.messages.filter(m=>m.animate).length,0,'only the most recently focused tab animates');
   assert.deepEqual(second.messages.at(-1).summary,first.messages.at(-1).summary);
   const oldKey=deposit.items.find(t=>t.id===id).key;

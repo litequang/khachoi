@@ -284,6 +284,11 @@ async function releaseOrder(user,id,token){
 async function handle(m,sender) {
   const trusted=sender.url===chrome.runtime.getURL('popup.html') || sender.url?.startsWith(chrome.runtime.getURL('popup.html')+'?');
   if(sender.id!==chrome.runtime.id) throw new Error('Nguồn không hợp lệ.');
+  if(m.type==='HANDOFF_DIAGNOSTICS'){
+    if(!trusted)throw Error('Chỉ kiểm tra kết nối từ cửa sổ tiện ích.');
+    await auth.authStateReady();
+    return {diagnostics:handoffWorker?.diagnostics()||{status:'unavailable'}};
+  }
   if(m.type==='LOGIN' || m.type==='LOGOUT') {
     if(!trusted) throw new Error('Chỉ đăng nhập từ cửa sổ tiện ích.');
     await auth.authStateReady();
@@ -420,4 +425,4 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
 
 chrome.tabs.onRemoved?.addListener(async tabId=>{try{const all=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith('quickTask:flow:')&&k.endsWith(':'+tabId)));}catch{}});
 
-if(chrome.runtime.onConnect)installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation});
+const handoffWorker=chrome.runtime.onConnect?installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation}):null;
