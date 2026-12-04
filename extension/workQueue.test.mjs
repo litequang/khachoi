@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {designQueue,nextDesign,designOpenPatch,statusPatch,saleQueue} from '../src/lib/workQueue.mjs';
+import {designQueue,nextDesign,designOpenPatch,statusPatch,saleQueue,nextOrder} from '../src/lib/workQueue.mjs';
 const url='https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=';
 const task=(id,createdAt,linkClickCount,lastDesignOpenedAt,updatedAt=999,status='DESIGNING')=>({id,url:url+id,status,createdAt,linkClickCount,lastDesignOpenedAt,updatedAt});
 test('unopened oldest first then opened oldest by design click, not updatedAt',()=>{
@@ -22,3 +22,5 @@ test('status handoff preserves design click timestamp and completion',()=>{
  assert.equal(statusPatch({status:'WAITING_ORDER'},'SAPO_ORDERED',' DH1 ',u,'stamp').sapoOrderCode,'DH1');
 });
 test('sale queue oldest handoff first',()=>assert.deepEqual(saleQueue([{id:'a',status:'WAITING_ORDER',saleWaitingAt:20},{id:'b',status:'WAITING_ORDER',saleWaitingAt:10}], 'WAITING_ORDER').map(t=>t.id),['b','a']));
+
+test('sale order sequence is own tasks oldest handoff first; skip and all explicit',()=>{const rows=[{id:'other',status:'WAITING_ORDER',createdByUid:'v',saleWaitingAt:1},{id:'b',status:'WAITING_ORDER',createdByUid:'u',saleWaitingAt:3},{id:'a',status:'WAITING_ORDER',createdByUid:'u',saleWaitingAt:2},{id:'design',status:'DESIGNING',createdByUid:'u',saleWaitingAt:0}];assert.equal(nextOrder(rows,'u').id,'a');assert.equal(nextOrder(rows,'u',{skip:['a']}).id,'b');assert.equal(nextOrder(rows,'u',{all:true}).id,'other');assert.equal(nextOrder(rows,'u',{skip:['a','b']}),null);});

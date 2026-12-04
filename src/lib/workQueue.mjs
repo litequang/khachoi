@@ -23,3 +23,8 @@ export function statusPatch(task,status,code,user,stamp){
  if(status==='NO_ORDER')p.noOrderAt=stamp;
  return p;
 }
+
+// Order queue is independent of designer click priority. Same conversation may have multiple orders.
+export function nextOrder(rows,uid,{all=false,skip=[]}={}){
+ return saleQueue(rows.filter(t=>(all||t.createdByUid===uid)&&!skip.includes(t.id)),'WAITING_ORDER')[0]||null;
+}

@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth/web-extension';
 import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp, query, where, orderBy, documentId, limit, startAfter, runTransaction, increment } from 'firebase/firestore/lite';
 import { parseConversation, taskMatches, isOpenTask, normalizedName, makeTask } from '../src/lib/conversation.mjs';
-import {ACTIVE_STATUSES,SALE_STATUSES,canDesign,nextDesign,designOpenPatch,statusPatch,designTime,createdTime,waitingTime} from '../src/lib/workQueue.mjs';
+import {ACTIVE_STATUSES,SALE_STATUSES,canDesign,nextDesign,nextOrder,designOpenPatch,statusPatch,designTime,createdTime,waitingTime} from '../src/lib/workQueue.mjs';
 
 const app = initializeApp({
   apiKey:import.meta.env.VITE_FIREBASE_API_KEY, authDomain:import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -16,6 +16,8 @@ const TTL=60000, PAGE=20;
 let profileCache=null, readyCache=null, generation=0;
 let queueFlight=null;
 const queueKey=(uid,role)=>'quickTask:queue:'+uid+':'+role;
+const flowKey=(uid,tab)=>'quickTask:flow:'+uid+':'+tab;
+const flowLocks=new Set();
 const inflight=new Map();
 const reset=()=>{profileCache=null;readyCache=null;generation++;inflight.clear();queueFlight=null;};
 const keyFor=(uid,key)=>'quickTask:'+uid+':'+key;
@@ -57,7 +59,7 @@ async function saveCache(uid,key,rows) {
   const work=cacheQueue.catch(()=>{}).then(async()=>{
     if(epoch!==generation||auth.currentUser?.uid!==uid)return;
     const all=await chrome.storage.session.get(null);
-    const old=Object.entries(all).filter(([k])=>k.startsWith('quickTask:')&&!k.startsWith('quickTask:queue:')&&k!==id).sort((a,b)=>b[1].time-a[1].time);
+    const old=Object.entries(all).filter(([k])=>k.startsWith('quickTask:')&&!k.startsWith('quickTask:queue:')&&!k.startsWith('quickTask:flow:')&&k!==id).sort((a,b)=>b[1].time-a[1].time);
     await chrome.storage.session.remove(old.filter(([,v],i)=>i>=49||Date.now()-v.time>TTL).map(([k])=>k));
     await chrome.storage.session.set({[id]:{time:Date.now(),rows}});
   });
@@ -102,7 +104,7 @@ async function workRows(user,force=false){
   if(entry&&Date.now()-entry.time<TTL&&!force)return entry.rows;
   if(queueFlight?.id===id)return queueFlight.promise;
   const epoch=generation;
-  const promise=getDocs(query(collection(db,'tasks'),where('status','in',canDesign(user.role)?ACTIVE_STATUSES:SALE_STATUSES))).then(async snap=>{
+  const promise=getDocs(query(collection(db,'tasks'),where('status','in',ACTIVE_STATUSES))).then(async snap=>{
     if(epoch!==generation||auth.currentUser?.uid!==user.uid)throw Error('Phiên đã thay đổi.');
     const rows=snap.docs.map(queueRow).filter(t=>allowed(parseConversation(t.url)));
     try{await chrome.storage.session.set({[id]:{time:Date.now(),rows}});}catch{}
@@ -114,6 +116,22 @@ async function invalidateWork(user,c){
   generation++;queueFlight=null;inflight.clear();
   try{await cacheQueue.catch(()=>{});await chrome.storage.session.remove([queueKey(user.uid,user.role),...(c?[keyFor(user.uid,c.conversationKey)]:[])]);}catch{}
   try{await chrome.storage.local.set({workRevision:Date.now()});}catch{}
+}
+async function getFlow(uid,tabId){
+ if(!Number.isInteger(tabId))return null;
+ try{return (await chrome.storage.session.get(flowKey(uid,tabId)))[flowKey(uid,tabId)]||null;}catch{return null;}
+}
+async function putFlow(uid,tabId,flow){
+ if(!Number.isInteger(tabId))throw Error('Không tìm thấy tab làm việc.');
+ await chrome.storage.session.set({[flowKey(uid,tabId)]:flow});
+}
+async function navigate(ctx,user,target,flow){
+ const same=ctx.tabId&&supportedPage(ctx.url)&&new URL(ctx.url).hostname===new URL(target.url).hostname;
+ let tabId=ctx.tabId;
+ if(!same){const tab=await chrome.tabs.create({url:'about:blank',active:true});tabId=tab.id;}
+ await putFlow(user.uid,tabId,{...flow,key:parseConversation(target.url).conversationKey,resume:true});
+ await chrome.tabs.update(tabId,{url:target.url,active:true});
+ return tabId;
 }
 async function context(sender, trusted, targetId, allowList=false, requestedKey=undefined) {
   let tab;
@@ -129,6 +147,41 @@ async function context(sender, trusted, targetId, allowList=false, requestedKey=
     if(!allowList && (!current || (requestedKey!==undefined ? requestedKey!==current.conversationKey : !original||original.conversationKey!==current.conversationKey)))throw Error('Hội thoại đã thay đổi.');
   }
   return {tabId:tab?.id,url:tab?.url||'',conversation:allowed(parseConversation(tab?.url))};
+}
+async function orderFlow(m,ctx,user,sender,trusted){
+ const flow=await getFlow(user.uid,ctx.tabId);
+ const current=flow?.mode==='order'?flow:null;
+ const all=canDesign(user.role)&&m.scope==='all';
+ const sameScope=!!current&&current.all===all;
+ const skip=sameScope?(current.skip||[]):[];
+ if(m.type==='RESET_ORDER'){
+   if(current?.id)throw Error('Hãy hoàn tất hoặc bỏ qua đơn đang xử lý.');
+   await putFlow(user.uid,ctx.tabId,{mode:'order',id:null,all,skip:[],started:false,resume:false});return {reset:true};
+ }
+ if(m.type==='NEXT_ORDER'){
+   if(current?.id)throw Error('Đang có đơn chưa hoàn tất. Hãy mở lại hội thoại hoặc bỏ qua.');
+   const candidate=nextOrder(await workRows(user),user.uid,{all,skip});
+   if(!candidate)return {empty:true};
+   const snap=await getDoc(doc(db,'tasks',candidate.id)),target=snap.data();
+   if(!target||target.status!=='WAITING_ORDER'||(!all&&target.createdByUid!==user.uid)||!allowed(parseConversation(target.url))||auth.currentUser?.uid!==user.uid){await invalidateWork(user,null);throw Error('Đơn đã thay đổi. Làm mới danh sách rồi thử lại.');}
+   await navigate(ctx,user,target,{mode:'order',id:candidate.id,name:target.name,all,skip,started:true});
+   return {opened:true};
+ }
+ if(!current?.id||m.id!==current.id)throw Error('Không có đơn đang xử lý.');
+ if(m.type==='SKIP_ORDER'){
+   await putFlow(user.uid,ctx.tabId,{...current,id:null,skip:[...new Set([...current.skip,current.id])],resume:false});return {skipped:true};
+ }
+ if(ctx.conversation?.conversationKey!==current.key||m.key!==current.key)throw Error('Hãy quay lại đúng hội thoại của đơn đang xử lý.');
+ let task;
+ await runTransaction(db,async tx=>{
+   const ref=doc(db,'tasks',current.id),snap=await tx.get(ref);task=snap.data();
+   if(!task||task.status!=='WAITING_ORDER'||(!current.all&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
+   const live=await context(sender,trusted,ctx.tabId,true);
+   if(live.conversation?.conversationKey!==current.key)throw Error('Hội thoại đã thay đổi.');
+   tx.update(ref,statusPatch(task,'SAPO_ORDERED',m.code,user,serverTimestamp()));
+ });
+ await putFlow(user.uid,ctx.tabId,{...current,id:null,started:true,resume:false});
+ await invalidateWork(user,parseConversation(task.url));return {changed:true};
 }
 async function handle(m,sender) {
   const trusted=sender.url===chrome.runtime.getURL('popup.html') || sender.url?.startsWith(chrome.runtime.getURL('popup.html')+'?');
@@ -153,15 +206,26 @@ async function handle(m,sender) {
     if(!trusted) await context(sender,false,undefined,true);
     await chrome.tabs.create({url:chrome.runtime.getURL('popup.html')});return {};
   }
-  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS'].includes(m.type)){
+  if(m.type==='RESUME_FLOW'){
+    const ctx=await context(sender,trusted,m.tabId,true);
+    await auth.authStateReady();
+    const uid=auth.currentUser?.uid;
+    const flow=uid&&await getFlow(uid,ctx.tabId);
+    return {resume:!!(flow?.resume&&flow.key===ctx.conversation?.conversationKey),flow:flow?.key===ctx.conversation?.conversationKey?flow:null};
+  }
+  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','FINISH_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
     const ctx=await context(sender,trusted,m.tabId,true);
     const user=await profile(m.type!=='WORK');
     if(!user)return {user:null,rows:[]};
     if(m.type==='WORK'){
       const rows=await workRows(user,m.refresh===true);
-      return {user:{name:user.displayName,role:user.role,uid:user.uid},rows};
+      return {user:{name:user.displayName,role:user.role,uid:user.uid},rows,flow:await getFlow(user.uid,ctx.tabId)};
     }
     const currentUid=user.uid;
+    if(['NEXT_ORDER','FINISH_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
+      const lock=flowKey(user.uid,ctx.tabId);if(flowLocks.has(lock))throw Error('Đang xử lý, vui lòng thử lại.');flowLocks.add(lock);
+      try{return await orderFlow(m,ctx,user,sender,trusted);}finally{flowLocks.delete(lock);}
+    }
     const idValid=id=>typeof id==='string'&&id.length>0&&id.length<=1500&&!id.includes('/')&&!['.','..'].includes(id);
     if(m.type==='SET_STATUS'){
       if(!idValid(m.id))throw Error('Task không hợp lệ.');
@@ -186,7 +250,8 @@ async function handle(m,sender) {
       candidate={id:m.id,status:m.expectedStatus};
     }
     let target;
-    if(user.role==='DESIGNER'){
+    const designClick=user.role==='DESIGNER'&&(m.type==='NEXT_TASK'||(m.type==='OPEN_TASK'&&m.expectedStatus==='DESIGNING'));
+    if(designClick){
       await runTransaction(db,async tx=>{
         const ref=doc(db,'tasks',candidate.id),snap=await tx.get(ref),task=snap.data();
         if(!task||!allowed(parseConversation(task.url))||auth.currentUser?.uid!==currentUid)throw Error('Task không còn khả dụng.');
@@ -198,8 +263,9 @@ async function handle(m,sender) {
       const snap=await getDoc(doc(db,'tasks',candidate.id));target=snap.data();
       if(!target||!allowed(parseConversation(target.url))||(candidate.status&&target.status!==candidate.status)||auth.currentUser?.uid!==currentUid)throw Error('Task đã thay đổi.');
     }
-    if(user.role==='DESIGNER')await invalidateWork(user,parseConversation(target.url));
-    if(ctx.tabId&&supportedPage(ctx.url)&&new URL(ctx.url).hostname===new URL(target.url).hostname)await chrome.tabs.update(ctx.tabId,{url:target.url,active:true});
+    if(designClick)await invalidateWork(user,parseConversation(target.url));
+    if(m.type==='NEXT_TASK')await navigate(ctx,user,target,{mode:'design',id:candidate.id});
+    else if(ctx.tabId&&supportedPage(ctx.url)&&new URL(ctx.url).hostname===new URL(target.url).hostname)await chrome.tabs.update(ctx.tabId,{url:target.url,active:true});
     else await chrome.tabs.create({url:target.url});
     return {opened:true};
   }
@@ -243,3 +309,5 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   handle(m,sender).then(data=>respond({ok:true,...data}),err=>respond({ok:false,error:err?.code?.startsWith('auth/')?'Không đăng nhập được. Kiểm tra tài khoản và mật khẩu.':err?.message||'Có lỗi xảy ra.'}));
   return true;
 });
+
+chrome.tabs.onRemoved?.addListener(async tabId=>{try{const all=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith('quickTask:flow:')&&k.endsWith(':'+tabId)));}catch{}});
