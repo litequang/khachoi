@@ -1,5 +1,15 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Bản 1.3.0 – bảng cố định và vòng lên đơn
+- Tích hợp `feat/extension-fixed-workspace` tại `462c82e` với toàn bộ sửa permissions 1.2.1 trên main. Giữ nút nổi và cấu hình Firebase `khachoi`; không áp dụng/xóa stash giao diện local cũ.
+- Bảng chính cố định 320×535 (giới hạn viewport), bảng phụ bên trái cuộn riêng; khi màn hình hẹp dùng overlay. Ba nhóm Task / Đợi cọc / Đợi lên đơn; Task có Mới tạo / Đang xử lý. Task hội thoại và lịch sử nằm ở bảng phụ, lịch sử cursor 20; lỗi dạng toast. Badge và danh sách rỗng không làm thay đổi vị trí/kích thước bảng chính.
+- SALE lên đơn của chính mình theo thời điểm chờ cũ nhất. DESIGNER kế thừa SALE, có chế độ thiết kế/lên đơn và hỗ trợ tất cả nhân viên. Mã đơn chỉ xác nhận ở đúng task/hội thoại, kiểm tra lại trong transaction; bỏ qua không ghi task; Đuổi khách cần xác nhận. Chỉ DESIGNER mở task thiết kế mới tăng lượt; hỗ trợ lên đơn và các vai trò khác không đổi thống kê thiết kế. Web cũng không ghi lượt thiết kế khi mở task ngoài DESIGNING.
+- Giữ chỗ liên máy tại `orderClaims/{taskId}` bằng transaction, token riêng theo lượt/tab, thời hạn 5 phút; có nút gia hạn thủ công, hết hạn phải gia hạn trước khi xác nhận. Rules chỉ cho SALE nhận đơn của mình; DESIGNER/ADMIN có thể hỗ trợ. Chỉ point-get claim, không cho list; chặn chiếm lease còn hạn và chặn nhân viên khác đổi trạng thái task đang được giữ chỗ. Bỏ qua/thành công xóa lease. Đóng tab hoặc mất phiên để lease tự hết hạn. Không tạo đơn Sapo qua API: nhân viên vẫn phải kiểm tra Sapo trước khi tạo; giữ chỗ không bảo đảm chống trùng bên ngoài app, sau hết hạn, hoặc thao tác quản trị restore.
+- Cache queue dùng chung qua worker/session giữa các tab, TTL gốc 60 giây. Tạo/mở/đổi trạng thái cập nhật đúng row, không tải lại cả queue sau mỗi thao tác; một point read cho row còn active lấy timestamp server chính xác để lần mở tiếp không tự báo stale. NEXT_ORDER kiểm tra tối đa 20 ứng viên bằng point reads, bỏ qua đơn đã được giữ chỗ; không polling DB, không quét lịch sử. Có thể cần Làm mới để nhận thay đổi từ PC khác. Luồng theo UID/tab khôi phục khi Sapo reload; không tồn tại sau đóng toàn bộ Chrome.
+- Kiểm thử local: 41/41 extension, 17/17 Rules emulator, 9/9 Chromium smoke gồm ba vai trò trên cả hai host Sapo bằng fixture; kiểm tra tranh lease, expiry/takeover, mã đơn sai key, reload, legacy, quyền và hình học UI. Lint và hai build đạt; bundle web còn cảnh báo >500 kB. Kiểm thử dùng profile/dữ liệu riêng, không phải phiên Sapo production đăng nhập thật. Công cụ Chrome cá nhân đã bị dừng vì không xác định chắc chắn URL; chưa xác nhận Reload extension hoặc nghiệp vụ trên hai shop thật.
+- Đã sao lưu 703 task, raw Firestore, cấu hình, Rules production và Hosting vào `E:\CODE\khachoi-backup-v1.3.0-20261204-102947`, không ghi/xóa/chuẩn hóa task production. Sản phẩm: `dist`, `extension-dist`, `releases/KhachOi-Extension-v1.3.0.zip`. Chrome trên PC đang dùng `extension-dist`; sau build cần bấm Reload tại `chrome://extensions` và tải lại tab Sapo.
+- Đối chiếu transaction và Rules: [Firestore transactions](https://firebase.google.com/docs/firestore/manage-data/transactions), [Rules conditions](https://firebase.google.com/docs/firestore/security/rules-conditions). Callback transaction có thể chạy lại, không điều hướng hay ghi session bên trong callback.
+
 ## Bản 1.2.1 – sửa quyền hàng đợi công việc
 - Đã merge fast-forward và push mã sửa `39caa27` lên `main` và `feat/extension-work-queue`, không xung đột. Triển khai project `khachoi` lúc **10:17 ngày 04/12/2026 (giờ Việt Nam)**: Indexes thành công, cả hai READY; Rules release `eac79d7f-a0f1-483d-b919-9b2c4564fb92` khớp source; Hosting version `sites/khachoi/versions/216e73602ff2fcc2` tại [khachoi.web.app](https://khachoi.web.app). HTML, JS `index-dqS5Q-8s.js`, CSS `index-C3oUxQwk.css` khớp build local. Chromium riêng xác nhận Login, bảo vệ route admin và không có lỗi JavaScript; chưa kiểm thử ghi dữ liệu bằng tài khoản production thật.
 - ZIP SHA256: `DB55D7165384FFDC25F605EF46C978EE8574E4701A8C2DEA4647335D506FCFCF`. Thư mục sản phẩm web: `E:\CODE\khachoi\dist`; extension: `E:\CODE\khachoi\extension-dist`. Build web còn cảnh báo bundle lớn hơn 500 kB, không làm thất bại build. Không xóa/reset/chuẩn hóa dữ liệu production; thay đổi local cũ và Firebase config vẫn được bảo toàn.
@@ -93,13 +103,13 @@ npm run test:smoke
    ```
    Không dùng `--force` để tự xóa indexes ngoài cấu hình; xem xét riêng nếu CLI đề nghị xóa. Xác nhận tất cả máy đã dùng web mới và đăng nhập SALE giữ nguyên quyền trước bước kế tiếp.
 4. **Xin duyệt riêng cho chuẩn hóa dữ liệu thật.** Sau khi duyệt, ADMIN mở Dữ liệu hệ thống, chạy từng lô tối đa 150 task trên một máy, không restore/ghi bằng bản web cũ đồng thời. Kiểm tra progress và chỉ tiếp tục lô sau; không quét lại từ đầu nếu đang dở. Extension chỉ truy vấn khi marker `system/conversationIndexV1.complete` là true.
-5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.2.1.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu ADMIN/SALE/DESIGNER, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
+5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.3.0.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu ADMIN/SALE/DESIGNER, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
 
 Đóng gói trên Windows sau `npm run build:extension`:
 ```powershell
 New-Item -ItemType Directory -Force releases
-Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.2.1.zip -Force
-Get-FileHash releases/KhachOi-Extension-v1.2.1.zip -Algorithm SHA256
+Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.3.0.zip -Force
+Get-FileHash releases/KhachOi-Extension-v1.3.0.zip -Algorithm SHA256
 ```
 ZIP đặt `manifest.json` ngay gốc; không chứa `.env`, node_modules hay source/tests. Bản ZIP là sản phẩm local, được ignore khỏi Git; các sửa mã nguồn và kiểm thử được commit lên nhánh.
 

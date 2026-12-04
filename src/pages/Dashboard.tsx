@@ -197,7 +197,7 @@ export const Dashboard = () => {
     }
     window.open(finalUrl, '_blank', 'noopener,noreferrer');
 
-    if (user?.role === 'DESIGNER') {
+    if (user?.role === 'DESIGNER' && task.status === 'DESIGNING') {
       try {
         await updateDoc(doc(db, 'tasks', task.id), {
           ...designOpenPatch(user,serverTimestamp(),increment)

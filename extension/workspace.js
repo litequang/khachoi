@@ -13,13 +13,14 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
    const r=await send({...m,tabId:getContext()?.tabId});
    if(r.empty)onError('Không còn công việc trong vòng xử lý này.');
    if(r.changed||r.skipped||r.reset){code='';codeId=null;await reload();if(r.changed)await onChanged?.();}
-   else if(r.opened)await reload();
+   else if(r.opened||r.renewed)await reload();
   }catch(e){onError(e.message);await reload();}
   finally{busy=false;render();}
  }
  function toggle(id){view=view===id?'':id;render();}
  function render(){
   el.replaceChildren();if(side){side.replaceChildren();side.hidden=true;}
+  el.closest('.fixed-main')?.classList.toggle('order-active',!!(data?.user&&data.flow?.mode==='order'&&data.flow.id));
   if(!data?.user)return;
   const rows=data.rows||[],design=canDesign(data.user.role),ctx=getContext(),key=ctx?.conversation?.conversationKey;
   const selected=scope==='mine'?rows.filter(t=>t.createdByUid===data.user.uid):rows;
@@ -42,6 +43,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
     if(codeId!==flow.id){codeId=flow.id;code='';}
     const matching=key===flow.key;
     box.append(node('small','ĐANG LÊN ĐƠN'),node('strong',flow.name||'Task đang xử lý','work-name'));
+    const lease=node('div',undefined,'work-lease');lease.append(node('small','Giữ chỗ đến '+new Date(flow.expiresAt||0).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})+'. Hết giờ cần gia hạn.'),btn('Gia hạn 5 phút',()=>action({type:'RENEW_ORDER',id:flow.id}),'work-filter-button'));box.append(lease);
     const form=node('form');const input=node('input');input.type='text';input.maxLength=100;input.placeholder='Nhập mã đơn Sapo…';input.setAttribute('aria-label','Mã đơn Sapo');input.value=code;input.disabled=!matching||busy;
     const save=btn('Xác nhận đã lên đơn',()=>{},'primary');save.type='submit';save.disabled=busy||!matching||!code.trim();input.oninput=()=>{code=input.value;save.disabled=busy||!matching||!code.trim();};
     form.onsubmit=e=>{e.preventDefault();if(matching&&code.trim())void action({type:'FINISH_ORDER',id:flow.id,key,code});};form.append(input,save);box.append(form);
@@ -75,7 +77,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   if(!items.length)list.append(node('p','Không có công việc.','muted'));
   for(const t of items){
    const row=node('div',undefined,'work-row');const top=node('div',undefined,'work-row-head');
-   top.append(btn(t.name+' ↗',()=>action({type:'OPEN_TASK',id:t.id,expectedStatus:t.status}),'work-link'));row.append(top);
+   top.append(btn(t.name+' ↗',()=>action({type:'OPEN_TASK',id:t.id,expectedStatus:t.status,purpose:mode}),'work-link'));row.append(top);
    row.append(node('small',(t.createdByName||'')+' · '+(t.status==='DESIGNING'?(unopened(t)?'Mới tạo':'Đang xử lý · '+t.linkClickCount+' lượt mở'):statusLabel[t.status]),'muted'));
    const details=node('details');const summary=node('summary','Thao tác ⋯');details.append(summary);
    for(const s of transitions[t.status]||[]){
@@ -85,7 +87,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   }
   pane.append(node('small','Cũ nhất trước · Cache 60 giây','muted'));
  }
- async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id)mode='order';render();}catch(e){if(n===request){onError(e.message);}}}
+ async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;code='';codeId=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id)mode='order';render();}catch(e){if(n===request){onError(e.message);}}}
  function clear(){request++;data=null;account=null;view='';code='';codeId=null;render();}
  return {reload,clear,contextChanged:render};
 }

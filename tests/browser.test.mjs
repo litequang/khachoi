@@ -104,7 +104,10 @@ test('floating button has an icon, opens accessibly and stays inside the viewpor
   } finally { await browser.close(); }
 });
 
-for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role} login, conversation queries and task creation`, { timeout: 45000 }, async () => {
+for (const host of ['in-dongduong.mysapogo.com','tui-giay-banh-mi-ha-noi.mysapo.net'])
+for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 ${host} ${role}: login, design and order workflow`, { timeout: 45000 }, async () => {
+  const sapoPath=host.endsWith('.mysapo.net')?'/admin/apps/social-channel/social/all':'/admin/apps/socials-channel/facebook/all';
+  const sapoUrl='https://'+host+sapoPath;
   const extensionPath = resolve('extension-dist');
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless: true,
@@ -135,7 +138,7 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
         if (requestUrl.pathname.includes('accounts:lookup')) return json({ users: [{ localId: 'demo-user', email: __role.toLowerCase() + '@task.local', emailVerified: true, providerUserInfo: [] }] });
         if (requestUrl.pathname.endsWith(':batchGet')) {
           const name = body.documents[0];
-          if (name.includes('/tasks/')) return json(__taskDocs[name] ? [{ found: __taskDocs[name], readTime: '2026-01-01T00:00:00Z' }] : [{ missing: name, readTime: '2026-01-01T00:00:00Z' }]);
+          if (name.includes('/tasks/')||name.includes('/orderClaims/')) return json(__taskDocs[name] ? [{ found: __taskDocs[name], readTime: '2026-01-01T00:00:00Z' }] : [{ missing: name, readTime: '2026-01-01T00:00:00Z' }]);
           const fields = name.includes('/users/') ? { active: { booleanValue: true }, role: { stringValue: __role }, displayName: { stringValue: 'Smoke ' + __role } } : { complete: { booleanValue: true } };
           return json([{ found: { name, fields, createTime: '2026-01-01T00:00:00Z', updateTime: '2026-01-01T00:00:00Z' }, readTime: '2026-01-01T00:00:00Z' }]);
         }
@@ -153,6 +156,8 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
           return json(rows.length ? rows.map(document => ({ document, readTime: '2026-01-01T00:00:00Z' })) : [{ readTime: '2026-01-01T00:00:00Z' }]);
         }
         if (requestUrl.pathname.endsWith(':commit')) return json({ writeResults: body.writes.map(write => {
+          if(write.verify)return {};
+          if(write.delete){delete __taskDocs[write.delete];return {};}
           const document = { name: write.update.name, fields: { ...__taskDocs[write.update.name]?.fields, ...write.update.fields }, createTime: '2026-01-01T00:00:00Z', updateTime: '2026-01-01T00:00:00Z' };
           const transformResults = (write.updateTransforms || []).map(transform => {
             const value = transform.increment ? { integerValue: String(Number(document.fields[transform.fieldPath]?.integerValue || 0) + Number(transform.increment.integerValue)) } : { timestampValue: '2026-01-01T00:00:00Z' };
@@ -175,10 +180,10 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
     await popup.waitForFunction(role => document.getElementById('who').textContent.includes('Smoke ' + role), role);
     assert.equal(await popup.locator('#password').inputValue(), '');
 
-    await context.route('https://in-dongduong.mysapogo.com/**', route => route.fulfill({ contentType: 'text/html', body: '<html><body>Local Sapo fixture</body></html>' }));
+    await context.route('https://'+host+'/**', route => route.fulfill({ contentType: 'text/html', body: '<html><body>Local Sapo fixture</body></html>' }));
     const sapo = await context.newPage();
-    await sapo.goto('https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=smoke');
-    const tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://in-dongduong.mysapogo.com/*' }))[0].id);
+    await sapo.goto(sapoUrl+'?conversationId=smoke');
+    const tabId = await worker.evaluate(async host => (await chrome.tabs.query({ url: 'https://'+host+'/*' }))[0].id,host);
     const send = message => popup.evaluate(message => chrome.runtime.sendMessage(message), { ...message, tabId });
     const first = await send({ type: 'CONTEXT' });
     assert.equal(first.ok, true, first.error);
@@ -200,24 +205,35 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
     const createdId = result.rows[0].id;
     const opened = await send({ type: 'OPEN_TASK', id: createdId, expectedStatus: 'DESIGNING' });
     assert.equal(opened.opened, true, opened.error);
-    await worker.evaluate(() => {
+    await worker.evaluate(sapoUrl => {
       const created = Object.values(__taskDocs)[0];
       const name = created.name.replace(/\/tasks\/[^/]+$/, '/tasks/priority-target');
-      __taskDocs[name] = { ...created, name, fields: { ...created.fields, name: { stringValue: 'Priority target' }, url: { stringValue: 'https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=next' }, conversationKey: { stringValue: 'in-dongduong.mysapogo.com:next' }, linkClickCount: { integerValue: '0' }, createdAt: { timestampValue: '2020-01-01T00:00:00Z' } } };
-    });
+      __taskDocs[name] = { ...created, name, fields: { ...created.fields, name: { stringValue: 'Priority target' }, url: { stringValue:sapoUrl+'?conversationId=next' }, conversationKey: { stringValue:new URL(sapoUrl).hostname+':next' }, linkClickCount: { integerValue: '0' }, createdAt: { timestampValue: '2020-01-01T00:00:00Z' } } };
+    },sapoUrl);
+    await send({type:'WORK',refresh:true}); // emulate another employee's new task
     const next = await send({ type: 'NEXT_TASK' });
     assert.equal(next.opened === true, role !== 'SALE', next.error);
     if (role !== 'SALE') await sapo.waitForURL('**/all?conversationId=next');
     const id = role === 'SALE' ? createdId : 'priority-target';
-    const key = role === 'SALE' ? first.conversation.conversationKey : 'in-dongduong.mysapogo.com:next';
+    const key = role === 'SALE' ? first.conversation.conversationKey : host+':next';
     const beforeStatus = await worker.evaluate(id => Object.values(__taskDocs).find(d => d.name.endsWith('/tasks/' + id)).fields, id);
     assert.equal(Number(beforeStatus.linkClickCount.integerValue), role === 'DESIGNER' ? 1 : 0);
     let expectedStatus = 'DESIGNING';
-    for (const status of ['WAITING_DEPOSIT', 'WAITING_ORDER', 'SAPO_ORDERED']) {
+    for (const status of ['WAITING_DEPOSIT', 'WAITING_ORDER']) {
       const changed = await send({ type: 'SET_STATUS', id, expectedStatus, status, key, code: 'SO123' });
-      assert.equal(changed.changed, true, role + ': ' + changed.error);
+      assert.equal(changed.changed, true, role + ' '+expectedStatus+' -> '+status+': ' + changed.error+' '+JSON.stringify(await worker.evaluate(id=>Object.values(__taskDocs).find(d=>d.name.endsWith('/tasks/'+id)).fields,id)));
       expectedStatus = status;
     }
+    const navigation=sapo.waitForEvent('framenavigated',frame=>frame===sapo.mainFrame());
+    assert.equal((await send({type:'NEXT_ORDER',scope:role==='SALE'?'mine':'all'})).opened,true);
+    await navigation;
+    await sapo.waitForURL(sapoUrl+'?conversationId='+(role==='SALE'?'smoke':'next'));
+    await sapo.waitForLoadState();
+    await sapo.reload();
+    assert.equal((await send({type:'RESUME_FLOW'})).resume,true,'flow survives Sapo reload');
+    assert.equal((await send({type:'RENEW_ORDER',id})).renewed,true,'explicit lease renewal preserves flow');
+    assert.equal((await send({type:'FINISH_ORDER',id,key:host+':wrong',code:'WRONG'})).ok,false);
+    assert.equal((await send({type:'FINISH_ORDER',id,key,code:'SO123'})).changed,true);
     const afterStatus = await worker.evaluate(id => Object.values(__taskDocs).find(d => d.name.endsWith('/tasks/' + id)).fields, id);
     assert.deepEqual(afterStatus.linkClickCount, beforeStatus.linkClickCount);
     assert.deepEqual(afterStatus.lastDesignOpenedAt, beforeStatus.lastDesignOpenedAt);
@@ -227,4 +243,59 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 allows ${role}
     assert.deepEqual(errors, []);
     console.log(`Chromium MV3 ${role}: login, cache, create and logout passed with mocked Firebase; external DNS blocked.`);
   } finally { await context.close(); }
+});
+
+test('fixed workspace keeps main geometry with empty/full independent left list and toast', {timeout:30000}, async()=>{
+  const browser=await chromium.launch({channel:'chromium',headless:true});
+  try{
+    const page=await browser.newPage({viewport:{width:1280,height:900}});
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<html><body style="margin:0;background:#f1f5f9"></body></html>'}));
+    await page.goto('https://tui-giay-banh-mi-ha-noi.mysapo.net/admin/apps/social-channel/social/all?conversationId=layout');
+    await page.evaluate(()=>{
+      const attach=Element.prototype.attachShadow;
+      Element.prototype.attachShadow=function(o){return globalThis.__root=attach.call(this,o);};
+      globalThis.__rows=Array.from({length:60},(_,i)=>({id:'t'+i,name:'Task thiết kế '+i,status:'DESIGNING',createdByUid:'designer',createdByName:'Thiết kế',url:location.href,linkClickCount:i%2,createdAt:i+1}));
+      globalThis.__fail=false;globalThis.__flow=null;
+      globalThis.chrome={storage:{local:{get:async()=>({settings:{autoClose:false}}),set:async()=>{}},onChanged:{addListener:()=>{}}},runtime:{sendMessage:async m=>{
+        if(m.type==='WORK'&&__fail)return {ok:false,error:'Lỗi kiểm thử quyền'};
+        const conversation={conversationKey:'tui-giay-banh-mi-ha-noi.mysapo.net:layout'};
+        return {ok:true,user:{uid:'designer',name:'Thiết kế',role:'DESIGNER'},rows:m.type==='WORK'?__rows:[],conversation,count:0,flow:__flow};
+      }}};
+    });
+    await page.addScriptTag({path:resolve('extension-dist/content.js')});
+    const click=text=>page.evaluate(text=>Array.from(__root.querySelectorAll('button')).find(b=>b.textContent.trim()===text).click(),text);
+    await page.evaluate(()=>__root.getElementById('toggle').click());
+    await page.waitForFunction(()=>__root.getElementById('workspace').textContent.includes('60'));
+    const geometry=()=>page.evaluate(()=>{const r=__root.getElementById('panel').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});
+    const original=await geometry();assert.equal(original.width,320);assert.equal(original.height,535);
+    await page.evaluate(()=>__root.querySelector('.work-tile.tasks').click());
+    const side=await page.evaluate(()=>{const s=__root.getElementById('work-side'),r=s.getBoundingClientRect(),l=s.querySelector('.work-list');return {hidden:s.hidden,x:r.x,right:r.right,scroll:l.scrollHeight>l.clientHeight};});
+    assert.equal(side.hidden,false);assert.ok(side.right<original.x);assert.equal(side.scroll,true);
+    assert.deepEqual(await geometry(),original);
+    await click('Mới tạo');
+    assert.equal(await page.evaluate(()=>__root.querySelectorAll('.work-side .work-row').length),30);
+    await click('Đang xử lý');
+    assert.equal(await page.evaluate(()=>__root.querySelectorAll('.work-side .work-row').length),30);
+    await page.evaluate(()=>{__rows=[];__root.querySelector('#workspace .work-header button').click();});
+    await page.waitForFunction(()=>__root.getElementById('work-side').textContent.includes('Không có công việc.'));
+    assert.deepEqual(await geometry(),original);
+    await page.evaluate(()=>{__fail=true;__root.querySelector('#workspace .work-header button').click();});
+    await page.waitForFunction(()=>__root.getElementById('msg').textContent==='Lỗi kiểm thử quyền');
+    assert.equal(await page.evaluate(()=>getComputedStyle(__root.getElementById('msg')).position),'absolute');
+    assert.deepEqual(await geometry(),original);
+    await mkdir('E:/CODE/khachoi-review-tools/v1.3.0-screenshots',{recursive:true});
+    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.0-screenshots/empty-toast.png'});
+    await page.evaluate(()=>{__fail=false;__rows=Array.from({length:60},(_,i)=>({id:'t'+i,name:'Task thiết kế '+i,status:'DESIGNING',createdByUid:'designer',createdByName:'Thiết kế',url:location.href,linkClickCount:i%2,createdAt:i+1}));__root.querySelector('#workspace .work-header button').click();});
+    await page.waitForFunction(()=>__root.querySelectorAll('.work-side .work-row').length===30);
+    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.0-screenshots/full-workspace.png'});
+    await page.evaluate(()=>{__flow={mode:'order',id:'t1',name:'Đơn đang xử lý',key:'tui-giay-banh-mi-ha-noi.mysapo.net:layout',expiresAt:Date.now()+300000};__root.querySelector('#workspace .work-header button').click();});
+    await page.waitForFunction(()=>__root.querySelector('input[aria-label="Mã đơn Sapo"]')?.disabled===false);
+    assert.deepEqual(await geometry(),original);
+    assert.equal(await page.evaluate(()=>{const p=__root.getElementById('panel').getBoundingClientRect(),i=__root.querySelector('input[aria-label="Mã đơn Sapo"]').getBoundingClientRect(),b=__root.querySelector('#workspace form button').getBoundingClientRect();return i.top>p.top&&b.bottom<p.bottom;}),true,'order code and confirm remain visible in the fixed main panel');
+    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.0-screenshots/order-workspace.png'});
+    await page.evaluate(()=>history.pushState(null,'','?conversationId=other'));
+    await page.waitForFunction(()=>__root.querySelector('input[aria-label="Mã đơn Sapo"]')?.disabled===true);
+    await page.setViewportSize({width:360,height:640});
+    await page.waitForFunction(()=>{const r=__root.getElementById('panel').getBoundingClientRect();return r.x>=8&&r.right<=352&&r.top>=8&&r.bottom<=632;});
+  }finally{await browser.close();}
 });

@@ -13,13 +13,13 @@ const db = getFirestore(app);
 const supported = new Set(['tui-giay-banh-mi-ha-noi.mysapo.net','in-dongduong.mysapogo.com']);
 const allowed = c => c && supported.has(c.tenant) ? c : null;
 const TTL=60000, PAGE=20;
-let profileCache=null, readyCache=null, generation=0;
+let profileCache=null, readyCache=null, generation=0, sessionGeneration=0;
 let queueFlight=null;
 const queueKey=(uid,role)=>'quickTask:queue:'+uid+':'+role;
 const flowKey=(uid,tab)=>'quickTask:flow:'+uid+':'+tab;
 const flowLocks=new Set();
 const inflight=new Map();
-const reset=()=>{profileCache=null;readyCache=null;generation++;inflight.clear();queueFlight=null;};
+const reset=()=>{profileCache=null;readyCache=null;generation++;sessionGeneration++;inflight.clear();queueFlight=null;};
 const keyFor=(uid,key)=>'quickTask:'+uid+':'+key;
 let cacheQueue=Promise.resolve();
 async function clearSession() {
@@ -122,13 +122,43 @@ async function invalidateWork(user,c){
   try{await cacheQueue.catch(()=>{});await chrome.storage.session.remove([queueKey(user.uid,user.role),...(c?[keyFor(user.uid,c.conversationKey)]:[])]);}catch{}
   try{await chrome.storage.local.set({workRevision:Date.now()});}catch{}
 }
+// Patch the shared active queue without extending its original TTL. A write
+// never needs to fetch all active tasks again just to update one known row.
+async function updateWork(user,id,task,c){
+  generation++;queueFlight=null;inflight.clear();
+  const epoch=sessionGeneration,key=queueKey(user.uid,user.role);
+  const work=cacheQueue.catch(()=>{}).then(async()=>{
+    if(epoch!==sessionGeneration||auth.currentUser?.uid!==user.uid)return;
+    let refreshFailed=false;
+    // Resolve server timestamps with one serialized point read. Approximating
+    // the design clock would make the next transaction reject our own cache.
+    if(task&&ACTIVE_STATUSES.includes(task.status)){
+      try{task=(await getDoc(doc(db,'tasks',id))).data()||task;}catch{refreshFailed=true;}
+    }
+    if(epoch!==sessionGeneration||auth.currentUser?.uid!==user.uid)return;
+    const entry=(await chrome.storage.session.get(key))[key];
+    if(refreshFailed)await chrome.storage.session.remove([key]);
+    else if(entry&&Array.isArray(entry.rows)){
+      const rows=entry.rows.filter(t=>t.id!==id);
+      if(task&&ACTIVE_STATUSES.includes(task.status)&&allowed(parseConversation(task.url)))rows.push(queueRow({id,data:()=>task}));
+      await chrome.storage.session.set({[key]:{time:entry.time,rows}});
+    }
+    if(c)await chrome.storage.session.remove([keyFor(user.uid,c.conversationKey)]);
+  });
+  cacheQueue=work;try{await work;}catch{}
+  try{await chrome.storage.local.set({workRevision:crypto.randomUUID()});}catch{}
+}
 async function getFlow(uid,tabId){
  if(!Number.isInteger(tabId))return null;
  try{return (await chrome.storage.session.get(flowKey(uid,tabId)))[flowKey(uid,tabId)]||null;}catch{return null;}
 }
 async function putFlow(uid,tabId,flow){
  if(!Number.isInteger(tabId))throw Error('Không tìm thấy tab làm việc.');
- await chrome.storage.session.set({[flowKey(uid,tabId)]:flow});
+ const epoch=sessionGeneration;
+ const work=cacheQueue.catch(()=>{}).then(async()=>{
+   if(auth.currentUser?.uid!==uid||epoch!==sessionGeneration)throw Error('Phiên đã thay đổi.');
+   await chrome.storage.session.set({[flowKey(uid,tabId)]:flow});
+ });cacheQueue=work;await work;
 }
 async function navigate(ctx,user,target,flow){
  const same=ctx.tabId&&supportedPage(ctx.url)&&new URL(ctx.url).hostname===new URL(target.url).hostname;
@@ -165,28 +195,70 @@ async function orderFlow(m,ctx,user,sender,trusted){
  }
  if(m.type==='NEXT_ORDER'){
    if(current?.id)throw Error('Đang có đơn chưa hoàn tất. Hãy mở lại hội thoại hoặc bỏ qua.');
-   const candidate=nextOrder(await workRows(user),user.uid,{all,skip});
-   if(!candidate)return {empty:true};
-   const snap=await getDoc(doc(db,'tasks',candidate.id)),target=snap.data();
-   if(!target||target.status!=='WAITING_ORDER'||(!all&&target.createdByUid!==user.uid)||!allowed(parseConversation(target.url))||auth.currentUser?.uid!==user.uid){await invalidateWork(user,null);throw Error('Đơn đã thay đổi. Làm mới danh sách rồi thử lại.');}
-   await navigate(ctx,user,target,{mode:'order',id:candidate.id,name:target.name,all,skip,started:true});
-   return {opened:true};
+   const rows=await workRows(user),excluded=[...skip];
+   // Bounded point reads, no scan of history or background polling. An atomic
+   // lease prevents two PCs (including the same login) selecting the same order.
+   for(let attempt=0;attempt<20;attempt++){
+     const candidate=nextOrder(rows,user.uid,{all,skip:excluded});
+     if(!candidate)return {empty:true};
+     excluded.push(candidate.id);
+     const token=crypto.randomUUID();let target,claimed=false,expiresAt;
+     try{await runTransaction(db,async tx=>{
+       const ref=doc(db,'tasks',candidate.id),lease=doc(db,'orderClaims',candidate.id);
+       target=(await tx.get(ref)).data();const claim=(await tx.get(lease)).data();claimed=false;
+       if(auth.currentUser?.uid!==user.uid)throw Error('Phiên đã thay đổi.');
+       if(!target||target.status!=='WAITING_ORDER'||(!all&&target.createdByUid!==user.uid)||!allowed(parseConversation(target.url)))return;
+       if(claim?.expiresAt>Date.now())return;
+       expiresAt=Date.now()+5*60000;tx.set(lease,{uid:user.uid,token,expiresAt});claimed=true;
+     });}catch(error){
+       if(error?.code!=='permission-denied')throw error;
+       const claim=(await getDoc(doc(db,'orderClaims',candidate.id))).data();
+       if(!(claim?.expiresAt>Date.now()&&claim.token!==token))throw error;
+       claimed=false;
+     }
+     if(!claimed)continue;
+     try{await navigate(ctx,user,target,{mode:'order',id:candidate.id,name:target.name,token,expiresAt,all,skip,started:true});}
+     catch(error){await releaseOrder(user,candidate.id,token);throw error;}
+     return {opened:true};
+   }
+   throw Error('Các đơn ưu tiên đang được giữ chỗ. Làm mới hoặc thử lại sau.');
  }
  if(!current?.id||m.id!==current.id)throw Error('Không có đơn đang xử lý.');
+ if(m.type==='RENEW_ORDER'){
+   let expiresAt;
+   await runTransaction(db,async tx=>{
+     const ref=doc(db,'orderClaims',current.id),claim=(await tx.get(ref)).data();
+     const task=(await tx.get(doc(db,'tasks',current.id))).data();
+     if(task?.status!=='WAITING_ORDER'||claim?.uid!==user.uid||claim?.token!==current.token)throw Error('Lượt giữ chỗ đã thay đổi. Bỏ qua và chọn lại đơn.');
+     expiresAt=Date.now()+5*60000;tx.set(ref,{uid:user.uid,token:current.token,expiresAt});
+   });
+   await putFlow(user.uid,ctx.tabId,{...current,expiresAt});return {renewed:true};
+ }
  if(m.type==='SKIP_ORDER'){
-   await putFlow(user.uid,ctx.tabId,{...current,id:null,skip:[...new Set([...current.skip,current.id])],resume:false});return {skipped:true};
+   await releaseOrder(user,current.id,current.token);
+   await putFlow(user.uid,ctx.tabId,{...current,id:null,skip:[...new Set([...(current.skip||[]),current.id])],resume:false});return {skipped:true};
  }
  if(ctx.conversation?.conversationKey!==current.key||m.key!==current.key)throw Error('Hãy quay lại đúng hội thoại của đơn đang xử lý.');
- let task;
+ let task,patch;
  await runTransaction(db,async tx=>{
    const ref=doc(db,'tasks',current.id),snap=await tx.get(ref);task=snap.data();
+   const lease=doc(db,'orderClaims',current.id),claim=(await tx.get(lease)).data();
+   if(!current.token||claim?.uid!==user.uid||claim?.token!==current.token)throw Error('Lượt giữ chỗ đã thay đổi. Bỏ qua và chọn lại đơn trước khi xử lý.');
+   if(claim.expiresAt<=Date.now())throw Error('Đã hết thời gian giữ chỗ. Gia hạn trước khi xác nhận mã đơn.');
    if(!task||task.status!=='WAITING_ORDER'||(!current.all&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
    const live=await context(sender,trusted,ctx.tabId,true);
    if(live.conversation?.conversationKey!==current.key)throw Error('Hội thoại đã thay đổi.');
-   tx.update(ref,statusPatch(task,m.type==='REJECT_ORDER'?'NO_ORDER':'SAPO_ORDERED',m.code,user,serverTimestamp()));
+   patch=statusPatch(task,m.type==='REJECT_ORDER'?'NO_ORDER':'SAPO_ORDERED',m.code,user,serverTimestamp());
+   tx.update(ref,patch);tx.delete(lease);
  });
  try{await putFlow(user.uid,ctx.tabId,{...current,id:null,started:true,resume:false});}catch{}
- await invalidateWork(user,parseConversation(task.url));return {changed:true};
+ await updateWork(user,current.id,{...task,...patch},parseConversation(task.url));return {changed:true};
+}
+async function releaseOrder(user,id,token){
+ await runTransaction(db,async tx=>{
+   const ref=doc(db,'orderClaims',id),claim=(await tx.get(ref)).data();
+   if(claim?.uid===user.uid&&claim.token===token)tx.delete(ref);
+ });
 }
 async function handle(m,sender) {
   const trusted=sender.url===chrome.runtime.getURL('popup.html') || sender.url?.startsWith(chrome.runtime.getURL('popup.html')+'?');
@@ -218,7 +290,7 @@ async function handle(m,sender) {
     const flow=uid&&await getFlow(uid,ctx.tabId);
     return {resume:!!(flow?.resume&&flow.key===ctx.conversation?.conversationKey),flow:flow?.key===ctx.conversation?.conversationKey?flow:null};
   }
-  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
+  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
     const ctx=await context(sender,trusted,m.tabId,true);
     const user=await profile(m.type!=='WORK');
     if(!user)return {user:null,rows:[]};
@@ -227,7 +299,7 @@ async function handle(m,sender) {
       return {user:{name:user.displayName,role:user.role,uid:user.uid},rows,flow:await getFlow(user.uid,ctx.tabId)};
     }
     const currentUid=user.uid;
-    if(['NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER'].includes(m.type)){
+    if(['NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
       const lock=flowKey(user.uid,ctx.tabId);if(flowLocks.has(lock))throw Error('Đang xử lý, vui lòng thử lại.');flowLocks.add(lock);
       try{return await orderFlow(m,ctx,user,sender,trusted);}finally{flowLocks.delete(lock);}
     }
@@ -235,17 +307,22 @@ async function handle(m,sender) {
     if(m.type==='SET_STATUS'){
       if(!idValid(m.id))throw Error('Task không hợp lệ.');
       if(m.key&&m.key!==ctx.conversation?.conversationKey)throw Error('Hội thoại đã thay đổi.');
-      let changed;
+      let changed,patch;
       await runTransaction(db,async tx=>{
         const ref=doc(db,'tasks',m.id),snap=await tx.get(ref),task=snap.data();
+        const claim=(await tx.get(doc(db,'orderClaims',m.id))).data();
+        if(claim?.expiresAt>Date.now())throw Error('Task đang được giữ chỗ lên đơn. Hoàn tất hoặc bỏ qua trong bảng lên đơn trước.');
         if(!task||!allowed(parseConversation(task.url))||task.status!==m.expectedStatus||auth.currentUser?.uid!==currentUid)throw Error('Task đã thay đổi. Làm mới danh sách.');
         if(m.key&&parseConversation(task.url)?.conversationKey!==m.key)throw Error('Không đúng hội thoại.');
-        tx.update(ref,statusPatch(task,m.status,m.code,user,serverTimestamp()));changed=task;
+        if(m.key&&(await context(sender,trusted,ctx.tabId,true)).conversation?.conversationKey!==m.key)throw Error('Hội thoại đã thay đổi.');
+        patch=statusPatch(task,m.status,m.code,user,serverTimestamp());
+        tx.update(ref,patch);changed=task;
       });
-      await invalidateWork(user,parseConversation(changed.url));return {changed:true};
+      await updateWork(user,m.id,{...changed,...patch,saleWaitingAt:patch.saleWaitingAt?Date.now():changed.saleWaitingAt},parseConversation(changed.url));return {changed:true};
     }
     let candidate;
     if(m.type==='NEXT_TASK'){
+      if((await getFlow(user.uid,ctx.tabId))?.mode==='order'&&(await getFlow(user.uid,ctx.tabId))?.id)throw Error('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');
       if(!canDesign(user.role))throw Error('Chỉ thiết kế hoặc admin được mở hàng đợi thiết kế.');
       const rows=await workRows(user);
       candidate=nextDesign(rows,ctx.conversation?.conversationKey||null);
@@ -255,7 +332,7 @@ async function handle(m,sender) {
       candidate={id:m.id,status:m.expectedStatus};
     }
     let target;
-    const designClick=user.role==='DESIGNER'&&(m.type==='NEXT_TASK'||(m.type==='OPEN_TASK'&&m.expectedStatus==='DESIGNING'));
+    const designClick=user.role==='DESIGNER'&&(m.type==='NEXT_TASK'||(m.type==='OPEN_TASK'&&m.expectedStatus==='DESIGNING'&&m.purpose!=='order'));
     if(designClick){
       await runTransaction(db,async tx=>{
         const ref=doc(db,'tasks',candidate.id),snap=await tx.get(ref),task=snap.data();
@@ -268,7 +345,7 @@ async function handle(m,sender) {
       const snap=await getDoc(doc(db,'tasks',candidate.id));target=snap.data();
       if(!target||!allowed(parseConversation(target.url))||(candidate.status&&target.status!==candidate.status)||auth.currentUser?.uid!==currentUid)throw Error('Task đã thay đổi.');
     }
-    if(designClick)await invalidateWork(user,parseConversation(target.url));
+    if(designClick)await updateWork(user,candidate.id,{...target,linkClickCount:(Number(target.linkClickCount)||0)+1,lastDesignOpenedAt:Date.now()},parseConversation(target.url));
     if(m.type==='NEXT_TASK')await navigate(ctx,user,target,{mode:'design',id:candidate.id});
     else if(ctx.tabId&&supportedPage(ctx.url)&&new URL(ctx.url).hostname===new URL(target.url).hostname)await chrome.tabs.update(ctx.tabId,{url:target.url,active:true});
     else await chrome.tabs.create({url:target.url});
@@ -306,13 +383,13 @@ async function handle(m,sender) {
   const result=await addDoc(collection(db,'tasks'),payload);
   const updated=[{id:result.id,name,status:'DESIGNING',createdAt:payload.conversationSortMs},...rows];
   // Cache is an optimization only; do not report a successful write as failed if storage fails.
-  try {await invalidateWork(user,ctx.conversation);await saveCache(user.uid,ctx.conversation.conversationKey,updated);}catch{}
+  try {await updateWork(user,result.id,{...payload,createdAt:Date.now()},ctx.conversation);await saveCache(user.uid,ctx.conversation.conversationKey,updated);}catch{}
   return {created:true,rows:updated};
 }
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(!m || typeof m.type!=='string') return false;
   handle(m,sender).then(data=>respond({ok:true,...data}),err=>{
-    const action={CREATE:'tạo task',OPEN_TASK:'mở task',NEXT_TASK:'mở task tiếp theo',SET_STATUS:'cập nhật trạng thái'}[m.type]||'đọc danh sách task';
+    const action={CREATE:'tạo task',OPEN_TASK:'mở task',NEXT_TASK:'mở task tiếp theo',SET_STATUS:'cập nhật trạng thái',NEXT_ORDER:'giữ chỗ lên đơn',FINISH_ORDER:'xác nhận lên đơn',REJECT_ORDER:'đuổi khách',SKIP_ORDER:'bỏ qua đơn'}[m.type]||'đọc danh sách task';
     respond({ok:false,operation:m.type,code:err?.code||null,error:err?.code==='permission-denied'?`Không có quyền ${action}. Vui lòng liên hệ quản trị viên.`:err?.code?.startsWith('auth/')?'Không đăng nhập được. Kiểm tra tài khoản và mật khẩu.':err?.message||'Có lỗi xảy ra.'});
   });
   return true;
