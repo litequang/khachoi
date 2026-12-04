@@ -1,10 +1,10 @@
 import {send,statusLabel} from './ui.js';
 import {canDesign,designQueue,nextDesign,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
 export function mountWorkspace(el,{getContext,onError,onChanged}){
-  let data=null,view='deposit',scope='all',busy=false,request=0;
+  let data=null,view='',scope='all',busy=false,request=0;
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   const btn=(text,fn,cls='work-button')=>{const b=node('button',text,cls);b.type='button';b.disabled=busy;b.onclick=fn;return b;};
-  const message=async(m)=>{if(busy)return;busy=true;render();try{const r=await send({...m,tabId:getContext()?.tabId});if(r.empty)onError('Không còn task khác để mở.');if(r.changed){await reload(true);await onChanged?.();}}catch(e){onError(e.message);await reload(false);}finally{busy=false;render();}};
+  const message=async(m)=>{if(busy)return;busy=true;render();try{const r=await send({...m,tabId:getContext()?.tabId});if(r.empty)onError('Không còn task khác để mở.');if(r.opened)await reload();if(r.changed){await reload(true);await onChanged?.();}}catch(e){onError(e.message);await reload(false);}finally{busy=false;render();}};
   function render(){
     el.replaceChildren();if(!data?.user)return;
     const rows=data.rows||[],mine=scope==='mine'?rows.filter(t=>t.createdByUid===data.user.uid):rows;
@@ -13,7 +13,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged}){
     const filter=node('div',undefined,'work-filter');
     for(const [k,label] of [['all','Tất cả'],['mine','Của tôi']])filter.append(btn(label,()=>{scope=k;render();},'work-filter-button'+(scope===k?' selected':'')));
     el.append(filter);
-    if(!design&&['new','seen'].includes(view))view='deposit';
+    if(!view||(!design&&['new','seen'].includes(view)))view=design?'new':'deposit';
     const tabs=node('div',undefined,'work-grid');
     const groups=[...(design?[['new','Task mới',fresh],['seen','Đã mở',seen]]:[]),['deposit','Đợi cọc',deposit],['order','Đợi lên đơn',order]];
     for(const [id,label,items] of groups){const b=btn('',()=>{view=id;render();},'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));tabs.append(b);}el.append(tabs);
@@ -40,7 +40,7 @@ export function attachTaskActions(element,rows,{getContext,onError,onChanged}){
     const code=document.createElement('input');code.type='text';code.placeholder='Mã đơn Sapo';code.hidden=true;code.maxLength=100;
     const save=document.createElement('button');save.type='button';save.textContent='Lưu';save.hidden=true;
     select.onchange=()=>{code.hidden=select.value!=='SAPO_ORDERED';save.hidden=!select.value;};
-    save.onclick=async()=>{if(!select.value)return;save.disabled=true;select.disabled=true;try{const ctx=getContext();const r=await send({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:select.value,code:code.value,key:ctx?.conversation?.conversationKey,tabId:ctx?.tabId});if(r.changed)await onChanged();}catch(e){onError(e.message);}finally{save.disabled=false;select.disabled=false;}};
+    save.onclick=async()=>{if(!select.value)return;save.disabled=true;select.disabled=true;try{const ctx=getContext();if(!ctx?.conversation)throw Error('Hội thoại đã thay đổi.');const r=await send({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:select.value,code:code.value,key:ctx?.conversation?.conversationKey,tabId:ctx?.tabId});if(r.changed)await onChanged();}catch(e){onError(e.message);}finally{save.disabled=false;select.disabled=false;}};
     row.append(select,code,save);
   }
 }

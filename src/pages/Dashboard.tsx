@@ -409,6 +409,7 @@ export const Dashboard = () => {
                         </button>
                       </>
                     )}
+                    {task.status === 'WAITING_ORDER' && <button onClick={()=>{handleUpdateStatus(task,'WAITING_DEPOSIT');setActiveDropdown(null);}} className="w-full text-left px-4 py-2.5 hover:bg-amber-50 text-amber-600 text-xs font-bold">Đợi cọc</button>}
                     {(task.status === 'DESIGNING' || task.status === 'WAITING_DEPOSIT') && <button onClick={()=>{handleUpdateStatus(task,'WAITING_ORDER');setActiveDropdown(null);}} className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-blue-600 text-xs font-bold">Đợi lên đơn</button>}
                     {(task.status === 'WAITING_DEPOSIT' || task.status === 'WAITING_ORDER') && (
                       <>

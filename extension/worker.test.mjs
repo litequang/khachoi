@@ -29,9 +29,9 @@ function fixture(shared = {}) {
     async getDoc(ref) { state.reads.push(ref); return { data: () => ref.collection === 'users' ? { role: state.role, active: state.active, displayName: 'Sale' } : { complete: state.ready } }; },
     async getDocs(q) {
       state.reads.push(q);
-      assert.ok(q.clauses.some(x => x.type === 'where' && x.args[0] === 'conversationKey' && x.args[2] === c.conversationKey), 'Every task query must filter the exact conversation');
+      assert.ok(q.clauses.some(x => x.type === 'where' && (x.args[0] === 'conversationKey' || (x.args[0] === 'status' && x.args[1] === 'in' && x.args[2].every(s=>workQueue.ACTIVE_STATUSES.includes(s)))),'Every query must scope conversation or active workflow');
       if (state.delay) await state.delay;
-      const rows = state.rows || [{ id: 'old', url, name: 'In tem', status: 'DESIGNING', conversationSortMs: 10 }];
+      const rows = state.rows || [{ id: 'old', url:state.tabUrl, name: 'In tem', status: 'DESIGNING', conversationSortMs: 10 }];
       const docs = rows.map(row => ({ id: row.id, data: () => row }));
       return { docs, size: docs.length };
     },
@@ -184,3 +184,6 @@ test('logout during a query cannot repopulate another session cache', async () =
   assert.equal((await pending).ok, false);
   assert.equal(Object.keys(f.state.storage).length, 0);
 });
+
+test('SPA change reads new conversation despite original sender URL; stale key rejected',async()=>{const f=fixture();f.state.tabUrl=url.replace('conversationId=A','conversationId=B');const b=conversation.parseConversation(f.state.tabUrl);assert.equal((await f.send({type:'CONTEXT',key:b.conversationKey})).conversation.conversationKey,b.conversationKey);assert.equal((await f.send({type:'CREATE',key:b.conversationKey,name:'B task'})).created,true);assert.equal(f.state.writes[0].url,f.state.tabUrl);assert.equal((await f.send({type:'CREATE',key:c.conversationKey,name:'stale'})).ok,false);});
+test('work queue reads only active status scope and shares TTL',async()=>{const f=fixture({role:'SALE',rows:[{id:'a',url,status:'WAITING_ORDER'}]});assert.equal((await f.send({type:'WORK'})).rows.length,1);assert.equal((await f.send({type:'WORK'})).ok,true);assert.equal(f.taskReads().length,1);assert.equal(f.taskReads()[0].clauses[0].args[2].join(','),'WAITING_DEPOSIT,WAITING_ORDER');});

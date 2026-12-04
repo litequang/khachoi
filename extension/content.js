@@ -37,13 +37,13 @@ function apply(data) {
   // Looking at history must not extend the badge's lifetime.
   void badge();
   $('history').hidden=!data.user||!data.conversation||(historyLoaded&&!historyCursor);$('history').textContent=historyLoaded?'Xem thêm 20 task':'Lịch sử (20 task)';
-  if(data.user&&data.conversation){const rows=[...data.rows,...historyRows];renderRows($('rows'),rows);attachTaskActions($('rows'),rows,{getContext:()=>current,onError:e=>message(e,true),onChanged:async()=>{await load(true);await workspace.reload(true);}});}else $('rows').replaceChildren();
+  if(data.user&&data.conversation){const rows=[...data.rows,...historyRows];renderRows($('rows'),rows);attachTaskActions($('rows'),rows,{getContext:()=>current,onError:e=>message(e,true),onChanged:async()=>{historyRows=[];historyCursor=null;historyLoaded=false;await load(true);await workspace.reload();}});}else $('rows').replaceChildren();
   workspace.contextChanged();
   place();
 }
 async function load(force=false) {
   const captured=epoch;
-  try {const data=await send({type:'CONTEXT',refresh:force,key:key||undefined});if(captured!==epoch || (data.conversation?.conversationKey||'')!==key)return;apply(data);}
+  try {const data=await send({type:'CONTEXT',refresh:force,key:key||undefined});if(captured!==epoch || (data.conversation?.conversationKey||'')!==key)return;apply(data);if($('msg').textContent==='Đang tải hội thoại…')message('');}
   catch(e){if(captured===epoch){$('count').hidden=true;$('form').hidden=true;$('login').hidden=false;$('history').hidden=true;$('rows').replaceChildren();current=null;message(e.message,true);}}
 }
 async function badge() {
@@ -62,14 +62,14 @@ function check() {
   if(!host.isConnected) document.documentElement.append(host);
   if(url!==location.href) {
     url=location.href;const c=parseConversation(url);const next=c?.conversationKey||'';
-    if(key!==next){const wasOpen=!$('panel').hidden;key=next;epoch++;clear();workspace.contextChanged();if(settings.floating&&chatPage(url)){host.style.display='block';place();if(wasOpen){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');message('Đang tải hội thoại…');void load().then(()=>{if(current)message('');});}else if(key)void badge();}}
+    if(key!==next){const wasOpen=!$('panel').hidden;key=next;epoch++;clear();workspace.contextChanged();if(settings.floating&&chatPage(url)){host.style.display='block';place();if(wasOpen){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');message('Đang tải hội thoại…');void load();}else if(key)void badge();}}
   }
   host.style.display=chatPage(url)&&settings.floating?'block':'none';
 }
 chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.settings};check();place();if(key&&settings.floating)void badge();});
-chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.authRevision){epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();$('count').hidden=true;if(key&&settings.floating)void badge();}});
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.workRevision&&!$('panel').hidden){void workspace.reload();}if(area==='local'&&changes.authRevision){epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();$('count').hidden=true;if(key&&settings.floating)void badge();}});
 setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',place);
-window.addEventListener('focus',()=>{check();if(key&&settings.floating&&$('panel').hidden)void badge();});
+window.addEventListener('focus',()=>{check();if(!settings.floating||!chatPage(location.href))return;if($('panel').hidden){if(key)void badge();}else{void load();void workspace.reload();}});
 $('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if(!$('panel').hidden){place();historyRows=[];historyCursor=null;historyLoaded=false;void load();void workspace.reload();if(key)$('name').focus();}};
 $('close').onclick=closePanel;
 $('login').onclick=()=>send({type:'OPEN_LOGIN'}).catch(e=>message(e.message,true));

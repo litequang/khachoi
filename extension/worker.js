@@ -229,7 +229,7 @@ async function handle(m,sender) {
   if(!name || name.length>300) throw new Error('Nhập tên task từ 1–300 ký tự.');
   const rows=await activeTasks(user.uid,ctx.conversation);
   if(!m.confirmDuplicate && rows.some(t=>isOpenTask(t)&&normalizedName(t.name)===normalizedName(name))) return {duplicate:true};
-  const now=await context(sender,trusted,ctx.tabId);
+  const now=await context(sender,trusted,ctx.tabId,false,m.key);
   if(now.conversation?.conversationKey!==m.key || auth.currentUser?.uid!==user.uid) throw new Error('Hội thoại hoặc tài khoản đã thay đổi.');
   const payload=makeTask(name,now.url,user,serverTimestamp(),'EXTENSION');
   const result=await addDoc(collection(db,'tasks'),payload);
