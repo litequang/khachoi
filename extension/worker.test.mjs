@@ -121,9 +121,27 @@ test('logout clears all account caches; failed or forbidden login leaves no prev
   f.state.auth.currentUser = { uid: 'previous' };
   assert.equal((await f.send({ type: 'LOGIN', username: 'sale', password: 'wrong' }, f.popup)).ok, false);
   assert.equal(f.state.auth.currentUser, null);
-  f.state.role = 'DESIGNER';
-  assert.equal((await f.send({ type: 'LOGIN', username: 'designer', password: 'pass' }, f.popup)).ok, false);
+  f.state.role = 'UNKNOWN';
+  assert.equal((await f.send({ type: 'LOGIN', username: 'unknown', password: 'pass' }, f.popup)).ok, false);
   assert.equal(f.state.auth.currentUser, null);
+});
+
+test('all active app roles can log in and create extension tasks; disabled profiles stay blocked', async () => {
+  for (const role of ['ADMIN', 'SALE', 'DESIGNER']) {
+    const f = fixture({ role });
+    const username = role.toLowerCase();
+    const login = await f.send({ type: 'LOGIN', username, password: 'pass' }, f.popup);
+    assert.equal(login.ok, true, role);
+    assert.equal(login.user.role, role);
+    const created = await f.send({ type: 'CREATE', key: c.conversationKey, name: 'Task from ' + role });
+    assert.equal(created.created, true, role);
+    assert.equal(f.state.writes[0].createdByUid, username);
+    assert.equal(f.state.writes[0].creationOrigin, 'EXTENSION');
+    await f.send({ type: 'LOGOUT' }, f.popup);
+    f.state.active = false;
+    assert.equal((await f.send({ type: 'LOGIN', username, password: 'pass' }, f.popup)).ok, false, role);
+    assert.equal(f.state.auth.currentUser, null);
+  }
 });
 
 test('untrusted senders cannot log in or use another tenant', async () => {

@@ -32,7 +32,7 @@ async function profile(force=false) {
   const snap=await getDoc(doc(db,'users',uid));
   if(auth.currentUser?.uid!==uid)throw new Error('Tài khoản đã thay đổi.');
   const data=snap.data();
-  const user=data?.active===true&&['SALE','ADMIN'].includes(data.role)?{...data,uid,displayName:data.displayName||data.name||data.username||''}:null;
+  const user=data?.active===true&&['SALE','ADMIN','DESIGNER'].includes(data.role)?{...data,uid,displayName:data.displayName||data.name||data.username||''}:null;
   profileCache={uid,time:Date.now(),user};
   return user;
 }
@@ -114,7 +114,7 @@ async function handle(m,sender) {
     try {
       await signInWithEmailAndPassword(auth,username+'@task.local',String(m.password||''));
       const user=await profile();
-      if(!user) throw new Error('Tài khoản chưa hoạt động hoặc không có vai trò SALE/ADMIN.');
+      if(!user) throw new Error('Tài khoản chưa hoạt động hoặc chưa được cấp quyền trong ứng dụng.');
       return {user:{name:user.displayName,role:user.role}};
     } catch(error) {
       await signOut(auth);await clearSession();throw error;

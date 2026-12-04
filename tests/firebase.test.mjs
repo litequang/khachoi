@@ -104,13 +104,26 @@ test('disabled ADMIN cannot reactivate itself; disabled/anonymous task reads are
   await denied(getDocs(collection(clients.anonymous.db, 'tasks')));
 });
 
-test('SALE creates extension tasks; DESIGNER creates web tasks but cannot spoof extension origin or creator', async () => {
-  for (const name of ['sale', 'designer']) {
+test('all app roles can create web and extension tasks; non-admin cannot spoof creator or unknown origin', async () => {
+  for (const name of ['sale', 'designer', 'admin']) {
     const c = clients[name], user = { uid: c.uid, role: name.toUpperCase(), active: true };
-    const payload = makeTask(name, url, user, serverTimestamp(), name === 'sale' ? 'EXTENSION' : 'WEB');
-    await setDoc(doc(c.db, 'tasks', `created-${name}`), payload);
-    if (name === 'designer') await denied(setDoc(doc(c.db, 'tasks', 'forbidden-extension'), { ...payload, creationOrigin: 'EXTENSION' }));
-    await denied(setDoc(doc(c.db, 'tasks', 'spoofed'), { ...payload, createdByUid: 'someone-else' }));
+    for (const origin of ['WEB', 'EXTENSION']) {
+      const payload = makeTask(name, url, user, serverTimestamp(), origin);
+      await setDoc(doc(c.db, 'tasks', `created-${name}-${origin}`), payload);
+      if (name !== 'admin') {
+        await denied(setDoc(doc(c.db, 'tasks', 'spoofed'), { ...payload, createdByUid: 'someone-else' }));
+        await denied(setDoc(doc(c.db, 'tasks', 'invalid-origin'), { ...payload, creationOrigin: 'UNKNOWN' }));
+      }
+    }
+  }
+});
+
+test('disabled, missing, unknown and anonymous accounts cannot create extension tasks', async () => {
+  for (const name of ['disabled', 'disabledadmin', 'missing', 'unknown', 'anonymous']) {
+    const c = clients[name];
+    if (name !== 'anonymous') await signInWithEmailAndPassword(c.auth, `${name}@task.local`, password);
+    const payload = makeTask('Blocked task', url, { uid: c.uid || 'anonymous', role: 'SALE', active: true }, serverTimestamp(), 'EXTENSION');
+    await denied(setDoc(doc(c.db, 'tasks', `blocked-${name}`), payload));
   }
 });
 

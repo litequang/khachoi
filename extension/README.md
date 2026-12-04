@@ -1,5 +1,11 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Bản 1.1.1
+- Tất cả vai trò hợp lệ của app: **ADMIN, SALE, DESIGNER** đều đăng nhập, xem và tạo task qua extension khi tài khoản đang hoạt động. Worker và Firestore Rules cùng cho phép DESIGNER tạo task có origin EXTENSION. Tài khoản khóa/thiếu hồ sơ/vai trò lạ vẫn bị chặn; không cấp thêm quyền quản trị.
+- Nút nổi có icon hội thoại SVG, nền xanh chuyển sắc, chữ dùng font hệ thống riêng và badge số task. Giữ kéo thả, tự giới hạn vị trí theo kích thước nút thực tế, hỗ trợ màn hình nhỏ, focus bàn phím và trạng thái aria-expanded. Cache/quota và truy vấn hội thoại giữ nguyên.
+- Kiểm thử bản này: extension **22/22**, Firebase emulator **12/12**, Chromium **5/5** (web, UI kéo thả/resize và đăng nhập/tạo task của từng vai trò), lint và build extension đạt.
+- ZIP mới: `releases/KhachOi-Extension-v1.1.1.zip`. Giải nén đè vào thư mục extension đang cài và bấm Reload tại `chrome://extensions` hoặc `edge://extensions`, rồi tải lại tab Sapo. Kiểm tra version 1.1.1; bản ZIP/thư mục giải nén 1.1 cũ được giữ nguyên để người dùng chủ động cập nhật.
+
 ## Build / cài thử
 Dùng Node 22, chạy tại thư mục repository:
 1. npm ci
@@ -8,7 +14,7 @@ Dùng Node 22, chạy tại thư mục repository:
 4. npm run lint
 5. npm run build
 6. npm run build:extension
-7. Mở chrome://extensions hoặc edge://extensions, bật Developer mode, Load unpacked, chọn extension-dist. Ghim icon. Đăng nhập bằng tài khoản SALE/ADMIN của Khách Ơi. Extension dùng phiên riêng; không đọc cookie Sapo.
+7. Mở chrome://extensions hoặc edge://extensions, bật Developer mode, Load unpacked, chọn extension-dist. Ghim icon. Đăng nhập bằng tài khoản ADMIN/SALE/DESIGNER đang hoạt động của Khách Ơi. Extension dùng phiên riêng; không đọc cookie Sapo.
 
 Hai shop hiện được cấp quyền: tui-giay-banh-mi-ha-noi.mysapo.net và in-dongduong.mysapogo.com. Thêm shop cần bổ sung manifest và allowlist worker. Không đọc nội dung chat. Nút nổi tự hiện khi URL có conversationId, kéo thả để di chuyển. Popup icon là phương án dự phòng. Đăng nhập chỉ trong trang/popup extension. Số task đang xử lý gồm DESIGNING và WAITING_DEPOSIT; lịch sử hiện cả trạng thái kết thúc.
 
@@ -21,7 +27,7 @@ Hai shop hiện được cấp quyền: tui-giay-banh-mi-ha-noi.mysapo.net và i
 
 ## Kiểm thử nghiệm thu trước khi merge/deploy
 - Build web và extension với cấu hình Firebase thật; kiểm tra Chrome/Edge load unpacked không có lỗi worker.
-- Đăng nhập SALE/ADMIN, sai mật khẩu, tài khoản khóa, DESIGNER; không sửa user document từ extension.
+- Đăng nhập thành công bằng ADMIN/SALE/DESIGNER; từ chối sai mật khẩu, tài khoản khóa, thiếu hồ sơ hoặc vai trò lạ; không sửa user document từ extension.
 - Hai shop: mở danh sách, mở A, chuyển B không tải lại trang, back/forward; form phải đóng khi đổi khách. Không tạo task khi đổi khách trong lúc submit.
 - Tạo task, đối chiếu tên, URL, UID, trạng thái và thời gian trên Dashboard; kiểm tra task cũ với query đảo thứ tự và shop khác.
 - Sau chuẩn hóa, kiểm tra index đã READY; thử task cũ có createdAt dạng Timestamp/map, task không có thời gian, hai cửa hàng, tiếp tục lô và restore backup. Kiểm tra không có request Firestore khi chỉ đổi hội thoại, mở popup nhiều lần trong TTL, lịch sử 20/trang, logout xóa cache.
@@ -76,13 +82,13 @@ npm run test:smoke
    ```
    Không dùng `--force` để tự xóa indexes ngoài cấu hình; xem xét riêng nếu CLI đề nghị xóa. Xác nhận tất cả máy đã dùng web mới và đăng nhập SALE giữ nguyên quyền trước bước kế tiếp.
 4. **Xin duyệt riêng cho chuẩn hóa dữ liệu thật.** Sau khi duyệt, ADMIN mở Dữ liệu hệ thống, chạy từng lô tối đa 150 task trên một máy, không restore/ghi bằng bản web cũ đồng thời. Kiểm tra progress và chỉ tiếp tục lô sau; không quét lại từ đầu nếu đang dở. Extension chỉ truy vấn khi marker `system/conversationIndexV1.complete` là true.
-5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.1.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu SALE/ADMIN, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
+5. Sau khi index READY và chuẩn hóa hoàn tất, giải nén `releases/KhachOi-Extension-v1.1.1.zip`, bật Developer mode tại `chrome://extensions` hoặc `edge://extensions`, chọn Load unpacked vào thư mục có `manifest.json`. Nghiệm thu ADMIN/SALE/DESIGNER, task cũ, hai shop, chuyển hội thoại, lịch sử và quota trước khi phát rộng nội bộ.
 
 Đóng gói trên Windows sau `npm run build:extension`:
 ```powershell
 New-Item -ItemType Directory -Force releases
-Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.1.zip -Force
-Get-FileHash releases/KhachOi-Extension-v1.1.zip -Algorithm SHA256
+Compress-Archive -Path extension-dist/* -DestinationPath releases/KhachOi-Extension-v1.1.1.zip -Force
+Get-FileHash releases/KhachOi-Extension-v1.1.1.zip -Algorithm SHA256
 ```
 ZIP đặt `manifest.json` ngay gốc; không chứa `.env`, node_modules hay source/tests. Bản ZIP là sản phẩm local, được ignore khỏi Git; các sửa mã nguồn và kiểm thử được commit lên nhánh.
 

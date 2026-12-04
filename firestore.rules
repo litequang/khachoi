@@ -53,8 +53,7 @@ service cloud.firestore {
         // Admin restore may retain historical creator/status.
         getUserRole() == 'ADMIN' ||
         (getUserRole() in ['SALE','DESIGNER']
-          && (!('creationOrigin' in incoming()) || incoming().creationOrigin == 'WEB' ||
-              (incoming().creationOrigin == 'EXTENSION' && getUserRole() == 'SALE'))
+          && (!('creationOrigin' in incoming()) || incoming().creationOrigin in ['WEB','EXTENSION'])
           && incoming().createdByUid == request.auth.uid
           && incoming().updatedByUid == request.auth.uid
           && incoming().name is string && incoming().name.size() > 0
