@@ -85,6 +85,10 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .fixed-main .work-links{margin-top:auto;grid-template-columns:1fr 1fr;gap:5px}
 .fixed-main .work-links button{text-align:center;min-height:30px;padding:6px 4px;white-space:nowrap;font-size:11px;border:1px solid #e2e8f0}
 .fixed-main .work-side .work-name{white-space:normal}
+.work-direct{background:#dcfce7;color:#166534;border:1px solid #86efac;font-weight:650}
+.fixed-main .fixed-action .work-direct{min-height:28px;padding:5px 8px}
+.fixed-main .fixed-action:has(.work-direct){min-height:140px}
+.fixed-main .fixed-action:has(.work-direct) small:last-of-type{font-size:10px}
 @media(max-height:505px){
  .fixed-main #workspace{overflow:auto;scrollbar-gutter:stable}
 }

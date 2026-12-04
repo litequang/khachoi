@@ -66,7 +66,7 @@ async function saveCache(uid,key,rows) {
   cacheQueue=work;await work;
 }
 function compact(rows,c) {
-  return rows.filter(t=>taskMatches(t,c)).map(t=>({id:t.id,name:String(t.name||''),status:t.status,createdAt:t.conversationSortMs||0,linkClickCount:t.linkClickCount||0})).sort((a,b)=>b.createdAt-a.createdAt);
+  return rows.filter(t=>taskMatches(t,c)).map(t=>({id:t.id,name:String(t.name||''),status:t.status,createdByUid:t.createdByUid||'',createdAt:t.conversationSortMs||0,linkClickCount:t.linkClickCount||0})).sort((a,b)=>b.createdAt-a.createdAt);
 }
 async function activeTasks(uid,c,force=false) {
   const id=keyFor(uid,c.conversationKey);
@@ -193,6 +193,26 @@ async function orderFlow(m,ctx,user,sender,trusted){
    if(current?.id)throw Error('Hãy hoàn tất hoặc bỏ qua đơn đang xử lý.');
    await putFlow(user.uid,ctx.tabId,{mode:'order',id:null,all,skip:[],started:false,resume:false});return {reset:true};
  }
+ if(m.type==='START_CURRENT_ORDER'){
+   if(current?.id)throw Error('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');
+   if(typeof m.id!=='string'||!m.id||m.id.length>1500||m.id.includes('/')||['.','..'].includes(m.id))throw Error('Task không hợp lệ.');
+   if(!ctx.conversation||m.key!==ctx.conversation.conversationKey)throw Error('Hội thoại đã thay đổi.');
+   const token=crypto.randomUUID();let target,expiresAt;
+   await runTransaction(db,async tx=>{
+     const ref=doc(db,'tasks',m.id),lease=doc(db,'orderClaims',m.id);
+     target=(await tx.get(ref)).data();const claim=(await tx.get(lease)).data();
+     if(auth.currentUser?.uid!==user.uid)throw Error('Phiên đã thay đổi.');
+     if(!target||!ACTIVE_STATUSES.includes(target.status)||target.status!==m.expectedStatus||!allowed(parseConversation(target.url))||parseConversation(target.url)?.conversationKey!==m.key)throw Error('Task hoặc hội thoại đã thay đổi. Làm mới danh sách.');
+     if(!canDesign(user.role)&&target.createdByUid!==user.uid)throw Error('Chỉ lên đơn trực tiếp cho task của mình.');
+     if(claim?.expiresAt>Date.now())throw Error('Task đang được nhân viên hoặc tab khác giữ chỗ.');
+     if((await context(sender,trusted,ctx.tabId,true)).conversation?.conversationKey!==m.key)throw Error('Hội thoại đã thay đổi.');
+     expiresAt=Date.now()+5*60000;tx.set(lease,{uid:user.uid,token,expiresAt});
+   });
+   try{
+     await putFlow(user.uid,ctx.tabId,{mode:'order',id:m.id,name:target.name,key:m.key,token,expiresAt,all,skip,started:true,resume:true,direct:true,expectedStatus:target.status});
+   }catch(error){await releaseOrder(user,m.id,token);throw error;}
+   return {opened:true};
+ }
  if(m.type==='NEXT_ORDER'){
    if(current?.id)throw Error('Đang có đơn chưa hoàn tất. Hãy mở lại hội thoại hoặc bỏ qua.');
    const rows=await workRows(user),excluded=[...skip];
@@ -229,7 +249,7 @@ async function orderFlow(m,ctx,user,sender,trusted){
    await runTransaction(db,async tx=>{
      const ref=doc(db,'orderClaims',current.id),claim=(await tx.get(ref)).data();
      const task=(await tx.get(doc(db,'tasks',current.id))).data();
-     if(task?.status!=='WAITING_ORDER'||claim?.uid!==user.uid||claim?.token!==current.token)throw Error('Lượt giữ chỗ đã thay đổi. Bỏ qua và chọn lại đơn.');
+     if(task?.status!==(current.expectedStatus||'WAITING_ORDER')||claim?.uid!==user.uid||claim?.token!==current.token)throw Error('Lượt giữ chỗ đã thay đổi. Bỏ qua và chọn lại đơn.');
      expiresAt=Date.now()+5*60000;tx.set(ref,{uid:user.uid,token:current.token,expiresAt});
    });
    await putFlow(user.uid,ctx.tabId,{...current,expiresAt});return {renewed:true};
@@ -245,7 +265,7 @@ async function orderFlow(m,ctx,user,sender,trusted){
    const lease=doc(db,'orderClaims',current.id),claim=(await tx.get(lease)).data();
    if(!current.token||claim?.uid!==user.uid||claim?.token!==current.token)throw Error('Lượt giữ chỗ đã thay đổi. Bỏ qua và chọn lại đơn trước khi xử lý.');
    if(claim.expiresAt<=Date.now())throw Error('Đã hết thời gian giữ chỗ. Gia hạn trước khi xác nhận mã đơn.');
-   if(!task||task.status!=='WAITING_ORDER'||(!current.all&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
+   if(!task||task.status!==(current.expectedStatus||'WAITING_ORDER')||(!(current.direct?canDesign(user.role):current.all)&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
    const live=await context(sender,trusted,ctx.tabId,true);
    if(live.conversation?.conversationKey!==current.key)throw Error('Hội thoại đã thay đổi.');
    patch=statusPatch(task,m.type==='REJECT_ORDER'?'NO_ORDER':'SAPO_ORDERED',m.code,user,serverTimestamp());
@@ -290,7 +310,7 @@ async function handle(m,sender) {
     const flow=uid&&await getFlow(uid,ctx.tabId);
     return {resume:!!(flow?.resume&&flow.key===ctx.conversation?.conversationKey),flow:flow?.key===ctx.conversation?.conversationKey?flow:null};
   }
-  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
+  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','START_CURRENT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
     const ctx=await context(sender,trusted,m.tabId,true);
     const user=await profile(m.type!=='WORK');
     if(!user)return {user:null,rows:[]};
@@ -299,7 +319,7 @@ async function handle(m,sender) {
       return {user:{name:user.displayName,role:user.role,uid:user.uid},rows,flow:await getFlow(user.uid,ctx.tabId)};
     }
     const currentUid=user.uid;
-    if(['NEXT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
+    if(['NEXT_ORDER','START_CURRENT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
       const lock=flowKey(user.uid,ctx.tabId);if(flowLocks.has(lock))throw Error('Đang xử lý, vui lòng thử lại.');flowLocks.add(lock);
       try{return await orderFlow(m,ctx,user,sender,trusted);}finally{flowLocks.delete(lock);}
     }
@@ -381,7 +401,7 @@ async function handle(m,sender) {
   if(now.conversation?.conversationKey!==m.key || auth.currentUser?.uid!==user.uid) throw new Error('Hội thoại hoặc tài khoản đã thay đổi.');
   const payload=makeTask(name,now.url,user,serverTimestamp(),'EXTENSION');
   const result=await addDoc(collection(db,'tasks'),payload);
-  const updated=[{id:result.id,name,status:'DESIGNING',createdAt:payload.conversationSortMs},...rows];
+  const updated=[{id:result.id,name,status:'DESIGNING',createdByUid:user.uid,createdAt:payload.conversationSortMs},...rows];
   // Cache is an optimization only; do not report a successful write as failed if storage fails.
   try {await updateWork(user,result.id,{...payload,createdAt:Date.now()},ctx.conversation);await saveCache(user.uid,ctx.conversation.conversationKey,updated);}catch{}
   return {created:true,rows:updated};
@@ -389,7 +409,7 @@ async function handle(m,sender) {
 chrome.runtime.onMessage.addListener((m,sender,respond)=>{
   if(!m || typeof m.type!=='string') return false;
   handle(m,sender).then(data=>respond({ok:true,...data}),err=>{
-    const action={CREATE:'tạo task',OPEN_TASK:'mở task',NEXT_TASK:'mở task tiếp theo',SET_STATUS:'cập nhật trạng thái',NEXT_ORDER:'giữ chỗ lên đơn',FINISH_ORDER:'xác nhận lên đơn',REJECT_ORDER:'đuổi khách',SKIP_ORDER:'bỏ qua đơn'}[m.type]||'đọc danh sách task';
+    const action={CREATE:'tạo task',OPEN_TASK:'mở task',NEXT_TASK:'mở task tiếp theo',SET_STATUS:'cập nhật trạng thái',NEXT_ORDER:'giữ chỗ lên đơn',START_CURRENT_ORDER:'giữ chỗ lên đơn khách này',FINISH_ORDER:'xác nhận lên đơn',REJECT_ORDER:'đuổi khách',SKIP_ORDER:'bỏ qua đơn'}[m.type]||'đọc danh sách task';
     respond({ok:false,operation:m.type,code:err?.code||null,error:err?.code==='permission-denied'?`Không có quyền ${action}. Vui lòng liên hệ quản trị viên.`:err?.code?.startsWith('auth/')?'Không đăng nhập được. Kiểm tra tài khoản và mật khẩu.':err?.message||'Có lỗi xảy ra.'});
   });
   return true;

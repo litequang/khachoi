@@ -54,7 +54,7 @@ service cloud.firestore {
         && incoming().token is string && incoming().token.size() > 0 && incoming().token.size() <= 100
         && incoming().expiresAt is int && incoming().expiresAt > request.time.toMillis()
         && incoming().expiresAt <= request.time.toMillis() + 600000
-        && get(/databases/$(database)/documents/tasks/$(taskId)).data.status == 'WAITING_ORDER'
+        && get(/databases/$(database)/documents/tasks/$(taskId)).data.status in ['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER']
         && (getUserRole() in ['DESIGNER','ADMIN'] || get(/databases/$(database)/documents/tasks/$(taskId)).data.createdByUid == request.auth.uid)
         && (resource == null || existing().expiresAt <= request.time.toMillis()
           || (existing().uid == request.auth.uid && existing().token == incoming().token));

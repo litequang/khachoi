@@ -365,3 +365,37 @@ test('patched queue uses authoritative server design clock rather than local clo
  assert.equal(f.state.rows[0].linkClickCount,2);
  assert.equal(f.taskReads().filter(r=>r.clauses).length,1);
 });
+
+test('direct order starts on current conversation without navigation or design click, for all active statuses',async()=>{
+ for(const status of ['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER']){
+  const row={id:'current',url,name:'Current',status,createdByUid:'sale',linkClickCount:2,lastDesignOpenedAt:5};
+  const f=fixture({rows:[row,{id:'older',url:url.replace('=A','=B'),status:'WAITING_ORDER',createdByUid:'sale',saleWaitingAt:1}]});
+  const started=await f.send({type:'START_CURRENT_ORDER',id:'current',key:c.conversationKey,expectedStatus:status});
+  assert.equal(started.opened,true,started.error);assert.equal(f.state.navigations.length,0);
+  assert.equal(f.state.updates.length,0);assert.ok(f.state.claims.current);
+  assert.equal((await f.send({type:'WORK'})).flow.id,'current');
+  assert.equal((await f.send({type:'FINISH_ORDER',id:'current',key:c.conversationKey,code:'SO-DIRECT'})).changed,true);
+  assert.equal(row.sapoOrderCode,'SO-DIRECT');assert.equal(row.status,'SAPO_ORDERED');assert.equal(row.linkClickCount,2);assert.equal(row.lastDesignOpenedAt,5);
+  assert.equal(f.state.claims.current,undefined);
+ }
+});
+test('direct order rejects wrong key, stale status, other SALE owner and existing lease; DESIGNER can support',async()=>{
+ const row={id:'one',url,name:'One',status:'WAITING_DEPOSIT',createdByUid:'other'};
+ const f=fixture({rows:[row]});
+ const msg={type:'START_CURRENT_ORDER',id:'one',key:c.conversationKey,expectedStatus:row.status};
+ assert.equal((await f.send(msg)).ok,false);
+ const d=fixture({role:'DESIGNER',rows:[row]});
+ assert.equal((await d.send({...msg,key:'wrong'})).ok,false);
+ assert.equal((await d.send({...msg,expectedStatus:'DESIGNING'})).ok,false);
+ assert.equal((await d.send(msg)).opened,true);
+ const rival=fixture({...d.state,storage:{}});
+ assert.equal((await rival.send(msg)).ok,false);
+ assert.equal((await d.send({type:'SKIP_ORDER',id:'one'})).skipped,true);
+ assert.equal(row.status,'WAITING_DEPOSIT');assert.equal(d.state.claims.one,undefined);
+});
+test('direct order rechecks live conversation before acquiring lease',async()=>{
+ const f=fixture({rows:[{id:'one',url,status:'DESIGNING',createdByUid:'sale'}]});
+ f.state.onTxGet=async ref=>{if(ref.collection==='tasks')f.state.tabUrl=url.replace('=A','=B');};
+ assert.equal((await f.send({type:'START_CURRENT_ORDER',id:'one',key:c.conversationKey,expectedStatus:'DESIGNING'})).ok,false);
+ assert.equal(f.state.claims.one,undefined);
+});

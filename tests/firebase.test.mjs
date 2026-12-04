@@ -262,7 +262,7 @@ test('competing order transactions yield exactly one lease winner; claimed order
   assert.equal((await getDoc(doc(sale.db,'orderClaims',id))).exists(),false);
 });
 
-test('expired lease may be reclaimed by DESIGNER or ADMIN; terminal and design tasks cannot be leased', async()=>{
+test('expired lease may be reclaimed by DESIGNER or ADMIN; terminal tasks cannot be leased', async()=>{
   const sale=clients.sale;
   for(const name of ['designer','admin']){
     const c=clients[name],id='expired-'+name;
@@ -271,6 +271,21 @@ test('expired lease may be reclaimed by DESIGNER or ADMIN; terminal and design t
     await setDoc(doc(c.db,'orderClaims',id),{uid:c.uid,token:name,expiresAt:Date.now()+300000});
     await deleteDoc(doc(c.db,'orderClaims',id));
   }
-  await seed('tasks/not-order',{name:'Design',url,status:'DESIGNING',createdByUid:sale.uid});
+  await seed('tasks/not-order',{name:'Complete',url,status:'SAPO_ORDERED',createdByUid:sale.uid});
   await denied(setDoc(doc(sale.db,'orderClaims','not-order'),{uid:sale.uid,token:'wrong',expiresAt:Date.now()+300000}));
+});
+
+test('direct order leases allow active own tasks without premature status change',async()=>{
+ const sale=clients.sale,designer=clients.designer;
+ for(const status of ['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER']){
+   const id='direct-'+status;
+   await seed('tasks/'+id,{name:id,url,status,createdByUid:sale.uid});
+   const lease={uid:sale.uid,token:'direct',expiresAt:Date.now()+300000};
+   await setDoc(doc(sale.db,'orderClaims',id),lease);
+   assert.equal((await getDoc(doc(sale.db,'tasks',id))).data().status,status);
+   await denied(setDoc(doc(designer.db,'orderClaims',id),{...lease,uid:designer.uid,token:'other'}));
+   await deleteDoc(doc(sale.db,'orderClaims',id));
+ }
+ await seed('tasks/direct-other',{name:'Other',url,status:'DESIGNING',createdByUid:designer.uid});
+ await denied(setDoc(doc(sale.db,'orderClaims','direct-other'),{uid:sale.uid,token:'other',expiresAt:Date.now()+300000}));
 });
