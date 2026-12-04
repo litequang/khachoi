@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "120",
   "name": "Khách Ơi – Quick Task",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Tạo và xem task Khách Ơi từ hội thoại Sapo.",
   "permissions": [
     "storage",

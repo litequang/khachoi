@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as conversation from '../src/lib/conversation.mjs';
+import * as workQueue from '../src/lib/workQueue.mjs';
 
 const url = 'https://tui-giay-banh-mi-ha-noi.mysapo.net/admin/apps/social-channel/social/all?conversationId=A';
 const c = conversation.parseConversation(url);
@@ -19,7 +20,7 @@ function fixture(shared = {}) {
     async remove(keys) { for (const key of keys) delete state.storage[key]; }
   };
   vm.runInNewContext(source, {
-    ...conversation, env: {}, Date: class extends Date { static now() { return state.time; } },
+    ...conversation, ...workQueue, URL, env: {}, Date: class extends Date { static now() { return state.time; } },
     initializeApp: () => ({}), initializeAuth: () => state.auth, indexedDBLocalPersistence: {}, getFirestore: () => ({}),
     doc: (_, collection, id) => ({ collection, id }), collection: (_, name) => name,
     where: (...args) => ({ type: 'where', args }), orderBy: (...args) => ({ type: 'order', args }),
