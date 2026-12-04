@@ -129,4 +129,10 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .quick-choice-controls{display:flex;gap:6px;flex:none}
 .quick-choice-controls button{flex:1;font-size:12px}
 .quick-choice-controls .quick-confirm{background:#15803d;color:white}
+/* The current-conversation header already explains a held order. Avoid
+   repeating its headings and keep every control inside the fixed panel. */
+.fixed-main #workspace{gap:2px}
+.fixed-main .fixed-action{gap:2px;padding:6px}
+.fixed-main .action-order>small:first-child{display:none}
+.fixed-main.order-active .fixed-action>small{display:none}
 `;

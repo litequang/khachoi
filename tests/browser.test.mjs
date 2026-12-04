@@ -238,6 +238,15 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 ${host} ${role
     assert.deepEqual(afterStatus.linkClickCount, beforeStatus.linkClickCount);
     assert.deepEqual(afterStatus.lastDesignOpenedAt, beforeStatus.lastDesignOpenedAt);
     assert.ok(afterStatus.saleWaitingAt.timestampValue);
+    const direct=await send({type:'CREATE',key,name:'Direct quick order smoke'});
+    assert.equal(direct.created,true,direct.error);
+    const directId=direct.rows[0].id;
+    assert.equal((await send({type:'START_CURRENT_ORDER',id:directId,key,expectedStatus:'DESIGNING'})).opened,true);
+    assert.equal((await send({type:'RENEW_ORDER',id:directId})).renewed,true);
+    assert.equal((await send({type:'FINISH_ORDER',id:directId,key,code:'SO-DIRECT-134'})).changed,true);
+    const directData=await worker.evaluate(id=>Object.values(__taskDocs).find(d=>d.name.endsWith('/tasks/'+id)).fields,directId);
+    assert.equal(directData.sapoOrderCode.stringValue,'SO-DIRECT-134');
+    assert.equal(Number(directData.linkClickCount.integerValue),0,'direct order does not record a design open');
     await send({ type: 'LOGOUT' });
     assert.equal((await send({ type: 'BADGE' })).count, null);
     assert.deepEqual(errors, []);
@@ -267,7 +276,7 @@ test('fixed workspace keeps main geometry with empty/full independent left list 
     await page.evaluate(()=>__root.getElementById('toggle').click());
     await page.waitForFunction(()=>__root.getElementById('workspace').textContent.includes('60'));
     const geometry=()=>page.evaluate(()=>{const r=__root.getElementById('panel').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});
-    const original=await geometry();assert.equal(original.width,320);assert.equal(original.height,488);
+    const original=await geometry();assert.equal(original.width,320);assert.equal(original.height,520);
     await page.evaluate(()=>__root.querySelector('.work-tile.tasks').click());
     const side=await page.evaluate(()=>{const s=__root.getElementById('work-side'),r=s.getBoundingClientRect(),l=s.querySelector('.work-list');return {hidden:s.hidden,x:r.x,right:r.right,scroll:l.scrollHeight>l.clientHeight};});
     assert.equal(side.hidden,false);assert.ok(side.right<original.x);assert.equal(side.scroll,true);
@@ -283,18 +292,18 @@ test('fixed workspace keeps main geometry with empty/full independent left list 
     await page.waitForFunction(()=>__root.getElementById('msg').textContent==='Lỗi kiểm thử quyền');
     assert.equal(await page.evaluate(()=>getComputedStyle(__root.getElementById('msg')).position),'absolute');
     assert.deepEqual(await geometry(),original);
-    await mkdir('E:/CODE/khachoi-review-tools/v1.3.1-screenshots',{recursive:true});
-    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.1-screenshots/empty-toast.png'});
+    await mkdir('E:/CODE/khachoi-review-tools/v1.3.4-screenshots',{recursive:true});
+    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.4-screenshots/empty-toast.png'});
     await page.evaluate(()=>{__fail=false;__rows=Array.from({length:60},(_,i)=>({id:'t'+i,name:'Task thiết kế '+i,status:'DESIGNING',createdByUid:'designer',createdByName:'Thiết kế',url:location.href,linkClickCount:i%2,createdAt:i+1}));__root.querySelector('#workspace .work-header button').click();});
     await page.waitForFunction(()=>__root.querySelectorAll('.work-side .work-row').length===30);
-    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.1-screenshots/full-workspace.png'});
+    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.4-screenshots/full-workspace.png'});
     await page.evaluate(()=>{__flow={mode:'order',id:'t1',name:'Đơn đang xử lý',key:'tui-giay-banh-mi-ha-noi.mysapo.net:layout',expiresAt:Date.now()+300000};__root.querySelector('#workspace .work-header button').click();});
     await page.waitForFunction(()=>__root.querySelector('input[aria-label="Mã đơn Sapo"]')?.disabled===false);
     assert.deepEqual(await geometry(),original);
     assert.equal(await page.evaluate(()=>{const p=__root.getElementById('panel').getBoundingClientRect(),i=__root.querySelector('input[aria-label="Mã đơn Sapo"]').getBoundingClientRect(),b=__root.querySelector('#workspace form button').getBoundingClientRect();return i.top>p.top&&b.bottom<p.bottom;}),true,'order code and confirm remain visible in the fixed main panel');
-    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.1-screenshots/order-workspace.png'});
+    await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.4-screenshots/order-workspace.png'});
     await page.evaluate(()=>history.pushState(null,'','?conversationId=other'));
-    await page.waitForFunction(()=>!__root.querySelector('input[aria-label="Mã đơn Sapo"]'));
+    await page.waitForFunction(()=>__root.querySelector('input[aria-label="Mã đơn Sapo"]')?.disabled===true);
     await page.setViewportSize({width:360,height:640});
     await page.waitForFunction(()=>{const r=__root.getElementById('panel').getBoundingClientRect();return r.x>=8&&r.right<=352&&r.top>=8&&r.bottom<=632;});
   }finally{await browser.close();}
@@ -332,6 +341,7 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`compact desktop ${role}: no
      const p=__root.getElementById('panel'),w=__root.getElementById('workspace'),a=w.querySelector('.fixed-action'),r=p.getBoundingClientRect();
      return {panel:p.scrollHeight<=p.clientHeight+1,workspace:w.scrollHeight<=w.clientHeight+1,action:a.scrollHeight<=a.clientHeight+1,horizontal:p.scrollWidth<=p.clientWidth+1,inside:r.top>=8&&r.bottom<=innerHeight-8,controls:Array.from(w.querySelectorAll('.fixed-action button,.fixed-action input,.work-links button')).every(b=>{const q=b.getBoundingClientRect();return q.top>=r.top&&q.bottom<=r.bottom&&q.left>=r.left&&q.right<=r.right;})};
     });
+    if(!result.workspace)console.log('Workspace overflow',role,state,await page.evaluate(()=>{const w=__root.getElementById('workspace');return {client:w.clientHeight,scroll:w.scrollHeight,children:Array.from(w.children).map(n=>[n.className,n.getBoundingClientRect().height])};}));
     assert.deepEqual(result,{panel:true,workspace:true,action:true,horizontal:true,inside:true,controls:true},role+' '+state+' '+viewport.width+'x'+viewport.height);
    }
   };
@@ -348,35 +358,134 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`compact desktop ${role}: no
   assert.equal(await page.evaluate(()=>{const p=__root.getElementById('panel').getBoundingClientRect(),s=__root.getElementById('work-side'),r=s.getBoundingClientRect(),l=s.querySelector('.work-list');return !s.hidden&&r.right<p.left&&l.scrollHeight>l.clientHeight;}),true);
   await check('left list');
   await click('Lên đơn hàng →');
-  await page.waitForFunction(()=>__root.querySelector('.work-order-form input'));
+  await page.waitForFunction(()=>__root.querySelector('.quick-order-form input')?.disabled===false);
   await check('order code');
-  assert.equal(await page.evaluate(()=>getComputedStyle(__root.querySelector('.action-active .primary')).backgroundColor),'rgb(22, 101, 52)');
-  assert.equal(await page.evaluate(()=>getComputedStyle(__root.querySelector('.order-tools .work-danger')).color),'rgb(185, 28, 28)');
-  await page.evaluate(()=>{const i=__root.querySelector('.work-order-form input');i.value='SO-UI-131';i.dispatchEvent(new Event('input'));});
+  assert.equal(await page.evaluate(()=>getComputedStyle(__root.querySelector('.quick-save')).backgroundColor),'rgb(21, 128, 61)');
+  assert.equal(await page.evaluate(()=>getComputedStyle(__root.querySelector('.quick-current .work-danger')).color),'rgb(185, 28, 28)');
+  await page.evaluate(()=>{const i=__root.querySelector('.quick-order-form input');i.value='SO-UI-131';i.dispatchEvent(new Event('input'));});
   await click('Gia hạn 5 phút');
   await page.waitForFunction(()=>__messages.some(m=>m.type==='RENEW_ORDER')&&!__root.querySelector('.order-tools button').disabled);
-  assert.equal(await page.evaluate(()=>__root.querySelector('.work-order-form input').value),'SO-UI-131');
+  assert.equal(await page.evaluate(()=>__root.querySelector('.quick-order-form input').value),'SO-UI-131');
   await check('renewal');
   await page.evaluate(()=>history.pushState(null,'','?conversationId=B'));
-  await page.waitForFunction(()=>!__root.querySelector('.work-order-form'));
+  await page.waitForFunction(()=>__root.querySelector('.quick-order-form input')?.disabled===true);
   assert.equal(await page.evaluate(()=>Array.from(__root.querySelectorAll('button')).some(b=>b.textContent==='Mở lại hội thoại')),true);
   await check('other conversation');
   await page.evaluate(()=>history.pushState(null,'','?conversationId=A'));
-  await page.waitForFunction(()=>!!__root.querySelector('.work-order-form'));
-  assert.equal(await page.evaluate(()=>__root.querySelector('.work-order-form input').value),'SO-UI-131');
+  await page.waitForFunction(()=>__root.querySelector('.quick-order-form input')?.disabled===false);
+  assert.equal(await page.evaluate(()=>__root.querySelector('.quick-order-form input').value),'','conversation change clears the old order draft');
   page.once('dialog',d=>d.dismiss());await click('Đuổi khách');
   assert.equal(await page.evaluate(()=>__messages.filter(m=>m.type==='REJECT_ORDER').length),0);
   await click('Bỏ qua');
-  await page.waitForFunction(()=>!__root.querySelector('.work-order-form'));
+  await page.waitForFunction(()=>__root.querySelector('.quick-order-form input')?.disabled===true);
   assert.equal(await page.evaluate(()=>__rows.find(t=>t.id==='t2').status),'WAITING_ORDER');
   await check('skipped');
   await click('Lên đơn hàng tiếp theo →');
-  await page.waitForFunction(()=>!!__root.querySelector('.work-order-form'));
+  await page.waitForFunction(()=>__root.querySelector('.quick-order-form input')?.disabled===false);
   page.once('dialog',d=>d.accept());await click('Đuổi khách');
-  await page.waitForFunction(()=>__messages.some(m=>m.type==='REJECT_ORDER')&&!__root.querySelector('.work-order-form'));
+  await page.waitForFunction(()=>__messages.some(m=>m.type==='REJECT_ORDER')&&!__root.querySelector('.action-active'));
   await check('rejected');
-  await mkdir('E:/CODE/khachoi-review-tools/v1.3.1-screenshots',{recursive:true});
-  await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.1-screenshots/compact-'+role+'.png'});
+  await mkdir('E:/CODE/khachoi-review-tools/v1.3.4-screenshots',{recursive:true});
+  await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.4-screenshots/compact-'+role+'.png'});
   assert.equal(await page.evaluate(()=>__messages.some(m=>m.type==='CREATE'||m.type==='SET_STATUS')),false,'presentation controls do not add workflow writes');
+ }finally{await browser.close();}
+});
+
+for(const role of ['SALE','DESIGNER','ADMIN']) test(`quick actions ${role}: code first, explicit selection, cancel and stale context`,{timeout:30000},async()=>{
+ const browser=await chromium.launch({channel:'chromium',headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:1366,height:768}});
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<html><body style="margin:0;background:#f1f5f9"></body></html>'}));
+  await page.goto('https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=A');
+  await page.evaluate(role=>{
+   const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return globalThis.__root=attach.call(this,o);};
+   globalThis.__messages=[];globalThis.__rows=[];globalThis.__flow=null;globalThis.__prefs={};
+   const key=()=>location.hostname+':'+new URL(location.href).searchParams.get('conversationId');
+   globalThis.chrome={storage:{local:{get:async k=>k==='settings'?{settings:{autoClose:false}}:__prefs,set:async v=>Object.assign(__prefs,v)},onChanged:{addListener:()=>{}}},runtime:{sendMessage:async m=>{
+    __messages.push(m);
+    if(m.type==='START_CURRENT_ORDER'){
+     const t=__rows.find(t=>t.id===m.id);if(m.key!==key()||t?.status!==m.expectedStatus)return {ok:false,error:'Task đã thay đổi.'};
+     __flow={mode:'order',id:t.id,name:t.name,key:m.key,expectedStatus:t.status,expiresAt:Date.now()+300000};return {ok:true,opened:true};
+    }
+    if(m.type==='FINISH_ORDER'){
+     const t=__rows.find(t=>t.id===m.id);if(__flow?.id!==m.id||m.key!==key()||!m.code.trim())return {ok:false,error:'Sai đơn hoặc hội thoại.'};
+     t.status='SAPO_ORDERED';t.sapoOrderCode=m.code;__flow={...__flow,id:null};return {ok:true,changed:true};
+    }
+    if(m.type==='SET_STATUS'){
+     const t=__rows.find(t=>t.id===m.id);if(m.key!==key()||t?.status!==m.expectedStatus)return {ok:false,error:'Task đã thay đổi.'};
+     t.status=m.status;return {ok:true,changed:true};
+    }
+    const rows=key().endsWith(':A')?__rows.filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)):[];
+    return {ok:true,user:{uid:'quick-user',name:role,role},conversation:{conversationKey:key()},rows,count:rows.length,flow:__flow};
+   }}};
+  },role);
+  await page.addScriptTag({path:resolve('extension-dist/content.js')});
+  await page.evaluate(()=>__root.getElementById('toggle').click());
+  await page.waitForFunction(()=>__root.querySelector('.quick-current'));
+  const click=(text,selector='#workspace')=>page.evaluate(({text,selector})=>{const b=Array.from(__root.querySelectorAll(selector+' button')).find(b=>b.textContent.trim()===text);if(!b)throw Error('Missing '+text);b.click();},{text,selector});
+  const draft=async value=>{await page.evaluate(()=>__root.querySelector('.quick-order-form input').focus());await page.keyboard.type(value);};
+  const inputValue=()=>page.evaluate(()=>__root.querySelector('.quick-order-form input').value);
+  const setRows=async count=>{
+   await page.evaluate(count=>{__flow=null;__rows=Array.from({length:count},(_,i)=>({id:'q'+i,name:('Task khách A '+i+' tên task dài để kiểm tra bảng chọn ').repeat(8).slice(0,300),status:'DESIGNING',url:location.href,createdByUid:'quick-user',createdAt:i+1}));__root.getElementById('refresh').click();},count);
+   await page.waitForFunction(count=>{const i=__root.querySelector('.quick-order-form input');return i&&i.disabled===(count===0);},count);
+   await page.evaluate(()=>{const i=__root.querySelector('.quick-order-form input');i.value='';i.dispatchEvent(new Event('input'));});
+  };
+  const writes=()=>page.evaluate(()=>__messages.filter(m=>['START_CURRENT_ORDER','FINISH_ORDER','SET_STATUS','REJECT_ORDER'].includes(m.type)));
+  assert.equal(await page.evaluate(()=>__root.querySelector('.quick-order-form input').disabled),true);
+  assert.equal((await writes()).length,0);
+  await setRows(1);await draft('SO-ONE');await click('Lên đơn Sapo','.quick-current');
+  await page.waitForFunction(()=>__rows[0].status==='SAPO_ORDERED'&&!__root.querySelector('.quick-save')?.disabled===false);
+  assert.equal(await page.evaluate(()=>__rows[0].sapoOrderCode),'SO-ONE');
+  assert.deepEqual((await writes()).map(m=>[m.type,m.id]),[['START_CURRENT_ORDER','q0'],['FINISH_ORDER','q0']]);
+  const kinds=role==='SALE'?['finish','NO_ORDER']:['finish','WAITING_DEPOSIT','WAITING_ORDER','NO_ORDER'];
+  for(const kind of kinds){
+   await setRows(2);await draft('SO-CHOOSE-'+kind);
+   const label={finish:'Lên đơn Sapo',WAITING_DEPOSIT:'Đợi cọc',WAITING_ORDER:'Đợi lên đơn',NO_ORDER:'Đuổi khách'}[kind];
+   const before=(await writes()).length;
+   await click(label,'.quick-current');
+   await page.waitForFunction(()=>__root.querySelectorAll('.quick-choice-row').length===2);
+   assert.equal(await page.evaluate(()=>__root.querySelectorAll('.quick-choice-row input:checked').length),0);
+   assert.equal(await page.evaluate(()=>__root.querySelector('.quick-choice-controls button:last-child').disabled),true);
+   assert.equal((await writes()).length,before);
+   await click('Hủy','.quick-choice-controls');
+   assert.equal(await inputValue(),'SO-CHOOSE-'+kind);
+   assert.equal((await writes()).length,before);
+   await click(label,'.quick-current');
+   await page.evaluate(()=>__root.querySelector('.quick-choice-row input[value="q1"]').click());
+   assert.equal((await writes()).length,before,'radio selection alone must not write');
+   if(kind==='NO_ORDER')page.once('dialog',d=>d.accept());
+   await page.evaluate(()=>__root.querySelector('.quick-choice-controls button:last-child').click());
+   await page.waitForFunction(({kind})=>__rows[1].status===(kind==='finish'?'SAPO_ORDERED':kind),{kind});
+   assert.equal(await page.evaluate(()=>__rows[0].status),'DESIGNING');
+   const added=(await writes()).slice(before);
+   assert.ok(added.every(m=>m.id==='q1'&&m.key==='in-dongduong.mysapogo.com:A'));
+   if(kind==='finish')assert.equal(added.find(m=>m.type==='FINISH_ORDER').code,'SO-CHOOSE-finish');
+   else assert.equal(added.at(-1).status,kind);
+  }
+  // Even a sole eligible task inside a multi-task conversation is not preselected.
+  if(role!=='SALE'){
+   await setRows(2);await page.evaluate(()=>{__rows[0].status='WAITING_ORDER';__root.getElementById('refresh').click();});
+   await click('Đợi lên đơn','.quick-current');
+   await page.waitForFunction(()=>__root.querySelectorAll('.quick-choice-row').length===1);
+   assert.equal(await page.evaluate(()=>__root.querySelector('.quick-choice-row input').checked),false);
+   await click('Hủy','.quick-choice-controls');
+  }
+  await setRows(2);await draft('SO-CONTEXT');const before=(await writes()).length;
+  await click('Lên đơn Sapo','.quick-current');
+  await page.evaluate(()=>__root.querySelector('.quick-choice-row input[value="q1"]').click());
+  await page.evaluate(()=>history.pushState(null,'','?conversationId=B'));
+  await page.waitForFunction(()=>{const i=__root.querySelector('.quick-order-form input');return i.disabled&&i.value===''&&__root.getElementById('work-side').hidden;});
+  assert.equal(await inputValue(),'');assert.equal((await writes()).length,before);
+  assert.equal(await page.evaluate(()=>__root.getElementById('work-side').hidden),true);
+  await page.evaluate(()=>history.pushState(null,'','?conversationId=A'));
+  await page.waitForFunction(()=>!__root.querySelector('.quick-order-form input').disabled);
+  await draft('SO-STALE');await click('Lên đơn Sapo','.quick-current');
+  await page.evaluate(()=>{__root.querySelector('.quick-choice-row input[value="q1"]').click();__rows[1].status='WAITING_ORDER';__root.getElementById('refresh').click();});
+  await page.waitForFunction(()=>__root.querySelectorAll('.quick-choice-row').length===1);
+  assert.equal(await page.evaluate(()=>__root.querySelector('.quick-choice-controls button:last-child').disabled),true);
+  assert.equal((await writes()).length,before);
+  await click('Hủy','.quick-choice-controls');assert.equal(await inputValue(),'SO-STALE');
+  await mkdir('E:/CODE/khachoi-review-tools/v1.3.4-screenshots',{recursive:true});
+  await page.screenshot({path:'E:/CODE/khachoi-review-tools/v1.3.4-screenshots/quick-'+role+'.png'});
  }finally{await browser.close();}
 });
