@@ -241,7 +241,11 @@ for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 ${host} ${role
     const direct=await send({type:'CREATE',key,name:'Direct quick order smoke'});
     assert.equal(direct.created,true,direct.error);
     const directId=direct.rows[0].id;
-    assert.equal((await send({type:'START_CURRENT_ORDER',id:directId,key,expectedStatus:'DESIGNING'})).opened,true);
+    if(role==='SALE'){
+      await worker.evaluate(id=>{Object.values(__taskDocs).find(d=>d.name.endsWith('/tasks/'+id)).fields.createdByUid={stringValue:'other-sale'};},directId);
+      assert.equal((await send({type:'START_CURRENT_ORDER',id:directId,key,expectedStatus:'DESIGNING',scope:'mine'})).ok,false);
+    }
+    assert.equal((await send({type:'START_CURRENT_ORDER',id:directId,key,expectedStatus:'DESIGNING',scope:'all'})).opened,true);
     assert.equal((await send({type:'RENEW_ORDER',id:directId})).renewed,true);
     assert.equal((await send({type:'FINISH_ORDER',id:directId,key,code:'SO-DIRECT-134'})).changed,true);
     const directData=await worker.evaluate(id=>Object.values(__taskDocs).find(d=>d.name.endsWith('/tasks/'+id)).fields,directId);
@@ -332,6 +336,10 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`compact desktop ${role}: no
   await page.addScriptTag({path:resolve('extension-dist/content.js')});
   await page.evaluate(()=>__root.getElementById('toggle').click());
   await page.waitForFunction(()=>__root.querySelector('.fixed-action'));
+  assert.equal(await page.evaluate(()=>__root.querySelectorAll('.brand-title svg').length),1);
+  assert.equal(await page.evaluate(()=>__root.querySelectorAll('#who .role-badge svg').length),1);
+  assert.equal(await page.evaluate(()=>__root.querySelector('#who .role-badge').getAttribute('role')),'img');
+  assert.deepEqual(await page.evaluate(()=>Array.from(__root.querySelectorAll('.work-links button')).map(b=>[b.textContent.trim(),b.querySelectorAll('svg').length])),[['Danh sách Task',1],['Lịch sử',1]]);
   const click=text=>page.evaluate(text=>{const b=Array.from(__root.querySelectorAll('#workspace button')).find(b=>b.textContent.trim()===text);if(!b)throw Error('Missing button: '+text);b.click();},text);
   const check=async state=>{
    for(const viewport of [{width:1366,height:768},{width:1280,height:720},{width:1920,height:1080}]){
@@ -461,6 +469,25 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`quick actions ${role}: code
    assert.ok(added.every(m=>m.id==='q1'&&m.key==='in-dongduong.mysapogo.com:A'));
    if(kind==='finish')assert.equal(added.find(m=>m.type==='FINISH_ORDER').code,'SO-CHOOSE-finish');
    else assert.equal(added.at(-1).status,kind);
+  }
+  if(role==='SALE'){
+   await setRows(2);
+   await page.evaluate(()=>{__rows[1].createdByUid='other-sale';__root.getElementById('refresh').click();});
+   await page.waitForFunction(()=>__root.querySelector('.work-total').textContent==='1');
+   const readsBefore=await page.evaluate(()=>__messages.filter(m=>['WORK','CONTEXT'].includes(m.type)).length);
+   await click('Tất cả');
+   assert.equal(await page.evaluate(()=>__root.querySelector('.work-total').textContent),'2');
+   assert.equal(await page.evaluate(()=>__messages.filter(m=>['WORK','CONTEXT'].includes(m.type)).length),readsBefore,'scope changes use existing cache only');
+   await draft('SO-OTHER-SALE');await click('Lên đơn Sapo','.quick-current');
+   await page.evaluate(()=>__root.querySelector('.quick-choice-row input[value="q1"]').click());
+   await page.evaluate(()=>__root.querySelector('.quick-choice-controls button:last-child').click());
+   await page.waitForFunction(()=>__rows[1].sapoOrderCode==='SO-OTHER-SALE');
+   assert.equal((await writes()).filter(m=>m.type==='START_CURRENT_ORDER').at(-1).scope,'all');
+   assert.equal(await page.evaluate(()=>__rows[1].createdByUid),'other-sale');
+   await setRows(2);await page.evaluate(()=>{__rows[1].createdByUid='other-sale';__root.getElementById('refresh').click();});
+   await click('Của tôi');
+   await page.waitForFunction(()=>__root.querySelector('.work-total').textContent==='1');
+   assert.equal(await page.evaluate(()=>__root.querySelector('.quick-target').textContent),await page.evaluate(()=>__rows[0].name));
   }
   // Even a sole eligible task inside a multi-task conversation is not preselected.
   if(role!=='SALE'){

@@ -218,19 +218,21 @@ test('DESIGNER design-open transactions support missing/null legacy counters and
   }
 });
 
-test('order leases permit only active roles and own SALE orders, with bounded expiry and no listing', async()=>{
+test('order leases allow active SALE support, with bounded expiry and no stealing or listing', async()=>{
   const sale=clients.sale, designer=clients.designer;
   await seed('tasks/lease-own',{name:'Order',url,status:'WAITING_ORDER',createdByUid:sale.uid});
   await seed('tasks/lease-other',{name:'Other',url,status:'WAITING_ORDER',createdByUid:'other'});
   const lease={uid:sale.uid,token:'sale-tab-1',expiresAt:Date.now()+300000};
   await setDoc(doc(sale.db,'orderClaims','lease-own'),lease);
-  await denied(setDoc(doc(sale.db,'orderClaims','lease-other'),lease));
+  await setDoc(doc(sale.db,'orderClaims','lease-other'),lease);
   await denied(setDoc(doc(sale.db,'orderClaims','lease-own'),{...lease,token:'other-tab'}));
   await denied(setDoc(doc(designer.db,'orderClaims','lease-own'),{...lease,uid:designer.uid,token:'steal'}));
   await denied(deleteDoc(doc(designer.db,'orderClaims','lease-own')));
   await denied(getDocs(collection(sale.db,'orderClaims')));
   await denied(setDoc(doc(sale.db,'orderClaims','lease-own'),{...lease,expiresAt:Date.now()+3600000}));
   await denied(getDoc(doc(clients.anonymous.db,'orderClaims','lease-own')));
+  await denied(setDoc(doc(designer.db,'orderClaims','lease-other'),{...lease,uid:designer.uid}));
+  await deleteDoc(doc(sale.db,'orderClaims','lease-other'));
   await setDoc(doc(designer.db,'orderClaims','lease-other'),{...lease,uid:designer.uid});
   await deleteDoc(doc(sale.db,'orderClaims','lease-own'));
   await deleteDoc(doc(designer.db,'orderClaims','lease-other'));
@@ -287,5 +289,27 @@ test('direct order leases allow active own tasks without premature status change
    await deleteDoc(doc(sale.db,'orderClaims',id));
  }
  await seed('tasks/direct-other',{name:'Other',url,status:'DESIGNING',createdByUid:designer.uid});
- await denied(setDoc(doc(sale.db,'orderClaims','direct-other'),{uid:sale.uid,token:'other',expiresAt:Date.now()+300000}));
+ await setDoc(doc(sale.db,'orderClaims','direct-other'),{uid:sale.uid,token:'other',expiresAt:Date.now()+300000});
+ await deleteDoc(doc(sale.db,'orderClaims','direct-other'));
+});
+
+test('SALE can complete a reserved order of another creator while preserving creator and design data',async()=>{
+ const c=clients.sale,owner=clients.designer;
+ for(const status of ['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER']){
+  const id='sale-support-'+status,ref=doc(c.db,'tasks',id),lease=doc(c.db,'orderClaims',id);
+  await seed('tasks/'+id,{name:id,url,status,createdByUid:owner.uid,createdByName:'Original creator',linkClickCount:3,lastDesignOpenedAt:12});
+  await setDoc(lease,{uid:c.uid,token:'support',expiresAt:Date.now()+300000});
+  await denied(setDoc(doc(owner.db,'orderClaims',id),{uid:owner.uid,token:'rival',expiresAt:Date.now()+300000}));
+  await runTransaction(c.db,async tx=>{
+   const task=(await tx.get(ref)).data(),claim=(await tx.get(lease)).data();
+   assert.equal(claim.uid,c.uid);
+   tx.update(ref,statusPatch(task,'SAPO_ORDERED','SO-OTHER',{uid:c.uid,active:true,role:'SALE'},serverTimestamp()));
+   tx.delete(lease);
+  });
+  const task=(await getDoc(ref)).data();assert.equal(task.createdByUid,owner.uid);assert.equal(task.createdByName,'Original creator');
+  assert.equal(task.updatedByUid,c.uid);assert.equal(task.sapoOrderCode,'SO-OTHER');assert.equal(task.linkClickCount,3);assert.equal(task.lastDesignOpenedAt,12);
+ }
+ for(const name of ['anonymous','disabledadmin','unknown']){
+  const x=clients[name];await denied(setDoc(doc(x.db,'orderClaims','lease-own'),{uid:x.uid||'unknown',token:'forbidden',expiresAt:Date.now()+300000}));
+ }
 });

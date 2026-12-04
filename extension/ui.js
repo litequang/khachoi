@@ -1,5 +1,28 @@
 export const defaults={floating:true,count:true,autoClose:true,position:null};
 export const statusLabel={DESIGNING:'Đang thiết kế',WAITING_DEPOSIT:'Chờ cọc',WAITING_ORDER:'Đợi lên đơn',SAPO_ORDERED:'Đã lên đơn',NO_ORDER:'Không đặt hàng'};
+const iconShapes={
+ brand:'<path d="M21 11a8 8 0 0 1-8 8H6l-4 3V11a9 9 0 0 1 18-4"/><path d="M7 12c2 3 5 3 7 0M8 8h.01M14 8h.01M20 1v4M18 3h4"/>',
+ list:'<path d="m3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2M10 6h11M10 12h11M10 18h11"/>',
+ history:'<path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2"/>',
+ SALE:'<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12a21 21 0 0 0 18 0M12 12v3"/>',
+ DESIGNER:'<path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1.7 1.7 0 0 1 1.2-2.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z"/><circle cx="7.5" cy="10" r=".7"/><circle cx="10" cy="6.5" r=".7"/><circle cx="14.5" cy="7" r=".7"/>',
+ ADMIN:'<path d="m12 2 8 4v6c0 5-8 10-8 10S4 17 4 12V6l8-4Z"/><path d="m8 12 3 3 5-6"/>'
+};
+export function icon(kind){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [key,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round',class:'ui-icon','aria-hidden':'true',focusable:'false'}))svg.setAttribute(key,value);
+ svg.innerHTML=iconShapes[kind]||iconShapes.brand;return svg;
+}
+export function decorateBrand(element){element.classList.add('brand-title');element.prepend(icon('brand'));}
+export function renderIdentity(element,user){
+ element.replaceChildren();element.classList.add('identity');
+ if(!user){element.textContent='Chưa đăng nhập';return;}
+ const badge=document.createElement('span'),name=document.createElement('span');
+ badge.className='role-badge role-'+user.role;
+ badge.title={SALE:'Bán hàng (SALE)',DESIGNER:'Thiết kế',ADMIN:'Quản trị'}[user.role]||user.role;
+ badge.setAttribute('aria-label',badge.title);badge.setAttribute('role','img');badge.append(icon(user.role));
+ name.className='identity-name';name.textContent=user.name||'';name.title=user.name||'';element.append(badge,name);
+}
 export async function send(message) {
   const res=await chrome.runtime.sendMessage(message);
   if(!res?.ok) throw new Error(res?.error||'Không thể kết nối Khách Ơi.');
@@ -135,4 +158,5 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .fixed-main .fixed-action{gap:2px;padding:6px}
 .fixed-main .action-order>small:first-child{display:none}
 .fixed-main.order-active .fixed-action>small{display:none}
+.ui-icon{width:16px;height:16px;display:block;flex:none}.brand-title{display:flex;align-items:center;gap:7px}.brand-title .ui-icon{width:23px;height:23px;color:#2563eb}.identity{display:flex;align-items:center;gap:6px;min-width:0}.identity-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.role-badge{width:16px;height:16px;flex:none;display:grid;place-items:center;border-radius:5px;background:#dbeafe;color:#1d4ed8}.role-badge .ui-icon{width:13px;height:13px}.role-DESIGNER{background:#f3e8ff;color:#7e22ce}.role-ADMIN{background:#fef3c7;color:#a16207}.work-links button{display:flex;align-items:center;justify-content:center;gap:5px}.work-links .ui-icon{width:14px;height:14px}
 `;

@@ -186,7 +186,7 @@ async function context(sender, trusted, targetId, allowList=false, requestedKey=
 async function orderFlow(m,ctx,user,sender,trusted){
  const flow=await getFlow(user.uid,ctx.tabId);
  const current=flow?.mode==='order'?flow:null;
- const all=canDesign(user.role)&&m.scope==='all';
+ const all=m.scope==='all';
  const sameScope=!!current&&current.all===all;
  const skip=sameScope?(current.skip||[]):[];
  if(m.type==='RESET_ORDER'){
@@ -203,7 +203,7 @@ async function orderFlow(m,ctx,user,sender,trusted){
      target=(await tx.get(ref)).data();const claim=(await tx.get(lease)).data();
      if(auth.currentUser?.uid!==user.uid)throw Error('Phiên đã thay đổi.');
      if(!target||!ACTIVE_STATUSES.includes(target.status)||target.status!==m.expectedStatus||!allowed(parseConversation(target.url))||parseConversation(target.url)?.conversationKey!==m.key)throw Error('Task hoặc hội thoại đã thay đổi. Làm mới danh sách.');
-     if(!canDesign(user.role)&&target.createdByUid!==user.uid)throw Error('Chỉ lên đơn trực tiếp cho task của mình.');
+     if(!all&&target.createdByUid!==user.uid)throw Error('Chọn Tất cả để lên đơn hỗ trợ nhân viên khác.');
      if(claim?.expiresAt>Date.now())throw Error('Task đang được nhân viên hoặc tab khác giữ chỗ.');
      if((await context(sender,trusted,ctx.tabId,true)).conversation?.conversationKey!==m.key)throw Error('Hội thoại đã thay đổi.');
      expiresAt=Date.now()+5*60000;tx.set(lease,{uid:user.uid,token,expiresAt});
@@ -265,7 +265,7 @@ async function orderFlow(m,ctx,user,sender,trusted){
    const lease=doc(db,'orderClaims',current.id),claim=(await tx.get(lease)).data();
    if(!current.token||claim?.uid!==user.uid||claim?.token!==current.token)throw Error('Lượt giữ chỗ đã thay đổi. Bỏ qua và chọn lại đơn trước khi xử lý.');
    if(claim.expiresAt<=Date.now())throw Error('Đã hết thời gian giữ chỗ. Gia hạn trước khi xác nhận mã đơn.');
-   if(!task||task.status!==(current.expectedStatus||'WAITING_ORDER')||(!(current.direct?canDesign(user.role):current.all)&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
+   if(!task||task.status!==(current.expectedStatus||'WAITING_ORDER')||(!current.all&&task.createdByUid!==user.uid)||parseConversation(task.url)?.conversationKey!==current.key||auth.currentUser?.uid!==user.uid)throw Error('Đơn đã được xử lý hoặc thay đổi. Kiểm tra trước khi tạo đơn khác.');
    const live=await context(sender,trusted,ctx.tabId,true);
    if(live.conversation?.conversationKey!==current.key)throw Error('Hội thoại đã thay đổi.');
    patch=statusPatch(task,m.type==='REJECT_ORDER'?'NO_ORDER':'SAPO_ORDERED',m.code,user,serverTimestamp());
@@ -335,7 +335,7 @@ async function handle(m,sender) {
         if(claim?.expiresAt>Date.now())throw Error('Task đang được giữ chỗ lên đơn. Hoàn tất hoặc bỏ qua trong bảng lên đơn trước.');
         if(!task||!allowed(parseConversation(task.url))||task.status!==m.expectedStatus||auth.currentUser?.uid!==currentUid)throw Error('Task đã thay đổi. Làm mới danh sách.');
         if(m.key&&parseConversation(task.url)?.conversationKey!==m.key)throw Error('Không đúng hội thoại.');
-        if(m.quick&&!canDesign(user.role)&&task.createdByUid!==user.uid)throw Error('Chỉ thao tác nhanh trên task của mình.');
+        if(m.quick&&m.scope!=='all'&&task.createdByUid!==user.uid)throw Error('Chọn Tất cả để hỗ trợ task của nhân viên khác.');
         if(m.key&&(await context(sender,trusted,ctx.tabId,true)).conversation?.conversationKey!==m.key)throw Error('Hội thoại đã thay đổi.');
         patch=statusPatch(task,m.status,m.code,user,serverTimestamp());
         tx.update(ref,patch);changed=task;

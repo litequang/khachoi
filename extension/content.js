@@ -1,5 +1,5 @@
 import { parseConversation } from '../src/lib/conversation.mjs';
-import { defaults,send,renderRows,openCount,css } from './ui.js';
+import { defaults,send,renderRows,openCount,css,decorateBrand,renderIdentity } from './ui.js';
 import {mountWorkspace,attachTaskActions} from './workspace.js';
 const host=document.createElement('div');
 host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:2147483646;display:none';
@@ -9,6 +9,7 @@ const wrap=document.createElement('div');
 wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khách Ơi" aria-expanded="false" aria-controls="panel" title="Bấm để tạo task; kéo để di chuyển"><span class="floating-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2v-7.5A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11.5h8M12 7.5v8"/></svg></span><span class="floating-label"><span class="floating-title">Khách Ơi</span><span class="floating-subtitle">Công việc</span></span><span id="count" class="count" hidden></span></button><section class="panel fixed-main no-create" id="panel" hidden style="position:absolute;bottom:100%;right:0;margin-bottom:8px"><div class="head"><strong>Khách Ơi</strong><button id="close" aria-label="Đóng">×</button></div><div id="who" class="muted"></div><button id="login" hidden>Đăng nhập Khách Ơi</button><div class="create-slot"><form id="form" hidden><input id="name" type="text" maxlength="300" required placeholder="Nhập tên task…" aria-label="Tên task"><button class="primary" id="submit">＋ Tạo task</button></form></div><div id="msg" role="status" class="work-toast" hidden></div><div id="workspace"></div><aside id="work-side" class="panel work-side" hidden></aside><div class="bar" id="actions" hidden><span class="muted">Task của hội thoại</span><button id="refresh">Làm mới</button></div><div id="rows" class="tasks"></div><button id="history" hidden>Lịch sử (20 task)</button></section>';
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
+decorateBrand(root.querySelector('.head strong'));
 let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,badgeExpiry=0,panelPosition=null;
 const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').click():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:()=>load(true)});
 function chatPage(raw){try{const u=new URL(raw);return /^\/admin\/apps\/socials?-channel\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(u.pathname);}catch{return false;}}
@@ -33,7 +34,7 @@ let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('m
 function closePanel(){$('panel').hidden=true;panelPosition=null;$('toggle').setAttribute('aria-expanded','false');}
 function clear() {$('panel').classList.add('no-create');$('who').textContent='';badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
-  current=data;$('who').textContent=data.user?data.user.name+' · '+data.user.role:'Chưa đăng nhập';
+  current=data;renderIdentity($('who'),data.user);
   $('login').hidden=!!data.user;$('form').hidden=!data.user||!data.conversation;$('panel').classList.toggle('no-create',!data.user||!data.conversation);$('actions').hidden=!data.user||!data.conversation;
   $('count').hidden=!settings.count||!data.user||!data.conversation;$('count').textContent=openCount(data.rows);$('count').title='Số task theo lần đồng bộ gần nhất';
   // Use the cache's original expiry, including when CONTEXT was a cache hit.

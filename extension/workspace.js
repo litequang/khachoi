@@ -1,4 +1,4 @@
-import {send,statusLabel} from './ui.js';
+import {send,statusLabel,icon} from './ui.js';
 import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
 import {planQuick,resolveQuickChoice,quickEligible} from './quickSelection.mjs';
 export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
@@ -40,7 +40,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   for(const [k,l] of [['mine','Của tôi'],['all','Tất cả']])scopes.append(btn(l,()=>{scope=k;savePref();render();},'work-filter-button'+(scope===k?' selected':'')));el.append(scopes);
   const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const b=btn('',()=>toggle(id),'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));tiles.append(b);}el.append(tiles);
   const flow=data.flow?.mode==='order'?data.flow:null;
-  const directTasks=key?(ctx?.rows||[]).filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)&&(design||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid)):[];
+  const directTasks=key?(ctx?.rows||[]).filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)&&(scope==='all'||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid)):[];
   const matching=!!flow?.id&&key===flow.key;
   // A claimed order pins the target. Manual conversations never reuse a selection.
   const pinned=matching?{id:flow.id,name:flow.name,status:flow.expectedStatus||'WAITING_ORDER'}:null;
@@ -53,13 +53,13 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
     if(!orderCode.trim()||!quickEligible(t,kind))return;
     code=orderCode;draftTaskId=t.id;
     if(flow?.id){if(!matching||flow.id!==t.id)return;void action({type:'FINISH_ORDER',id:t.id,key,code:orderCode});}
-    else void action({type:'QUICK_FINISH',id:t.id,key,expectedStatus:t.status,code:orderCode,scope:design&&scope==='all'?'all':'mine'});
+    else void action({type:'QUICK_FINISH',id:t.id,key,expectedStatus:t.status,code:orderCode,scope:scope==='all'?'all':'mine'});
     return;
    }
    if(!quickEligible(t,kind))return;
    if(kind==='NO_ORDER'&&!window.confirm('Chuyển '+t.name+' sang Đuổi khách?'))return;
    if(flow?.id){if(kind==='NO_ORDER'&&matching&&flow.id===t.id)void action({type:'REJECT_ORDER',id:t.id,key});return;}
-   void action({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:kind,key,quick:true});
+   void action({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:kind,key,quick:true,scope:scope==='all'?'all':'mine'});
   }
   function choose(kind){
    if(busy||!key||getContext()?.conversation?.conversationKey!==key||(flow?.id&&!matching))return;
@@ -92,7 +92,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
    const next=nextDesign(rows,key);box.append(node('small','TASK TIẾP THEO'),node('strong',next?.name||'Không còn task khác','work-name'));
    const b=btn('Mở task tiếp theo →',()=>action({type:'NEXT_TASK'}),'primary');b.disabled=busy||!next;box.append(b,node('small','Ưu tiên task mới, rồi lần mở lâu nhất.'));
   }else{
-   const all=design&&scope==='all',next=nextOrder(rows,data.user.uid,{all,skip:flow?.all===all?flow.skip||[]:[]});
+   const all=scope==='all',next=nextOrder(rows,data.user.uid,{all,skip:flow?.all===all?flow.skip||[]:[]});
    if(flow?.id){
     box.append(node('small','ĐANG LÊN ĐƠN'),node('strong',flow.name||'Task đang xử lý','work-name'));
     const lease=node('div',undefined,'work-lease');lease.append(node('small','Giữ chỗ đến '+new Date(flow.expiresAt||0).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})),btn('Gia hạn 5 phút',()=>action({type:'RENEW_ORDER',id:flow.id}),'work-filter-button'));lease.title='Hết giờ cần gia hạn trước khi xác nhận.';box.append(lease);
@@ -106,7 +106,8 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
   }
   for(const title of box.querySelectorAll('.work-name'))title.title=title.textContent;el.append(box);
   const links=node('div',undefined,'work-links');
-  links.append(btn('Task hội thoại ‹',()=>toggle('current')),btn('Lịch sử ‹',()=>toggle('history')));el.append(links);
+  const taskList=btn('Danh sách Task',()=>toggle('current')),taskHistory=btn('Lịch sử',()=>toggle('history'));
+  taskList.prepend(icon('list'));taskHistory.prepend(icon('history'));links.append(taskList,taskHistory);el.append(links);
   if(!view)return;
   const pane=side||node('div',undefined,'work-inline');if(side)side.hidden=false;else el.append(pane);
   const title=node('div',undefined,'work-header');title.append(node('strong',groups.find(g=>g[0]===view)?.[1]||(view==='direct'?'Chọn task khách này':view==='current'?'Task hội thoại':'Lịch sử hội thoại')),btn('×',()=>toggle(view)));pane.append(title);
@@ -121,7 +122,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null}){
    if(!available.length)list.append(node('p','Task đã thay đổi. Hủy và thử lại.','muted'));
    const confirm=btn('Xác nhận '+label,()=>{
     if(pending!==selection||busy||getContext()?.conversation?.conversationKey!==selection.key)return;
-    const ctxNow=getContext(),liveRows=(ctxNow?.rows||[]).filter(t=>design||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid);
+    const ctxNow=getContext(),liveRows=(ctxNow?.rows||[]).filter(t=>scope==='all'||(t.createdByUid||rows.find(r=>r.id===t.id)?.createdByUid)===data.user.uid);
     const t=resolveQuickChoice(selection,liveRows,ctxNow?.conversation?.conversationKey,choiceId);
     if(!t){onError('Task đã thay đổi. Hãy chọn lại.');render();return;}
     pending=null;choiceId='';view='';

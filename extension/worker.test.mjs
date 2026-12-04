@@ -387,7 +387,7 @@ test('direct order rejects wrong key, stale status, other SALE owner and existin
  const d=fixture({role:'DESIGNER',rows:[row]});
  assert.equal((await d.send({...msg,key:'wrong'})).ok,false);
  assert.equal((await d.send({...msg,expectedStatus:'DESIGNING'})).ok,false);
- assert.equal((await d.send(msg)).opened,true);
+ assert.equal((await d.send({...msg,scope:'all'})).opened,true);
  const rival=fixture({...d.state,storage:{}});
  assert.equal((await rival.send(msg)).ok,false);
  assert.equal((await d.send({type:'SKIP_ORDER',id:'one'})).skipped,true);
@@ -411,4 +411,36 @@ test('quick status is bound to current conversation; SALE only rejects own task,
  assert.equal((await d.send({...msg,status:'WAITING_DEPOSIT'})).changed,true);
  const other=fixture({rows:[{...row,status:'DESIGNING',createdByUid:'other'}]});
  assert.equal((await other.send({...msg,status:'NO_ORDER'})).ok,false);
+ assert.equal((await other.send({...msg,status:'NO_ORDER',scope:'all'})).changed,true);
+});
+
+test('SALE all scope supports another creator without more queue reads; mine scope stays own-only',async()=>{
+ const rows=[{id:'other',url,name:'Other sale',status:'WAITING_ORDER',createdByUid:'other',saleWaitingAt:1,linkClickCount:2,lastDesignOpenedAt:12},
+ {id:'own',url,name:'Own sale',status:'WAITING_ORDER',createdByUid:'sale',saleWaitingAt:2}];
+ const f=fixture({rows});
+ await f.send({type:'WORK'});
+ assert.equal((await f.send({type:'NEXT_ORDER',scope:'mine'})).opened,true);
+ assert.equal((await f.send({type:'WORK'})).flow.id,'own');
+ await f.send({type:'SKIP_ORDER',id:'own'});
+ assert.equal((await f.send({type:'NEXT_ORDER',scope:'all'})).opened,true);
+ assert.equal((await f.send({type:'WORK'})).flow.id,'other');
+ assert.equal((await f.send({type:'RENEW_ORDER',id:'other'})).renewed,true);
+ assert.equal((await f.send({type:'FINISH_ORDER',id:'other',key:c.conversationKey,code:'SO-SUPPORT'})).changed,true);
+ assert.equal(rows[0].createdByUid,'other');assert.equal(rows[0].sapoOrderCode,'SO-SUPPORT');
+ assert.equal(rows[0].linkClickCount,2);assert.equal(rows[0].lastDesignOpenedAt,12);
+ assert.equal(f.taskReads().filter(q=>q.clauses).length,1,'mine/all filtering and support reuse same queue');
+});
+
+test('SALE direct support requires explicit all scope and keeps task/key/lease validation',async()=>{
+ for(const status of ['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER']){
+  const f=fixture({rows:[{id:'support',url,status,createdByUid:'other',linkClickCount:2,lastDesignOpenedAt:12}]});
+  const start={type:'START_CURRENT_ORDER',id:'support',key:c.conversationKey,expectedStatus:status};
+  assert.equal((await f.send({...start,scope:'mine'})).ok,false);
+  assert.equal((await f.send({...start,scope:'all'})).opened,true);
+  const rival=fixture({...f.state,storage:{}});
+  assert.equal((await rival.send({...start,scope:'all'})).ok,false);
+  assert.equal((await f.send({type:'FINISH_ORDER',id:'support',key:'wrong',code:'BAD'})).ok,false);
+  assert.equal((await f.send({type:'FINISH_ORDER',id:'support',key:c.conversationKey,code:'SO-DIRECT-OTHER'})).changed,true);
+  assert.equal(f.state.rows[0].createdByUid,'other');assert.equal(f.state.rows[0].linkClickCount,2);
+ }
 });
