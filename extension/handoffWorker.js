@@ -1,6 +1,6 @@
 import {getFirestore,collection,query,where,onSnapshot} from 'firebase/firestore';
 import {reconcileHandoffs,acknowledgeHandoffs} from './handoffState.mjs';
-import {historyTime} from '../src/lib/conversation.mjs';
+import {waitingTime} from '../src/lib/workQueue.mjs';
 // Single shared listener for the signed-in SALE. No task collection polling.
 export function installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation}){
  const ports=new Map();let uid=null,stop=null,epoch=0,rows=[],state=null,summary=null,chain=Promise.resolve(),batchTimer=null,lastAlert=0,queuedAlert=false,retryAt=0;
@@ -29,11 +29,11 @@ export function installHandoffWorker({app,auth,profile,supportedPage,allowed,par
   state=(await chrome.storage.local.get(storeKey))[storeKey]||null;
   if(captured!==epoch||auth.currentUser?.uid!==currentUid||!ports.size)return;
   const db=getFirestore(app);
-  stop=onSnapshot(query(collection(db,'tasks'),where('createdByUid','==',currentUid),where('status','in',['WAITING_DEPOSIT','WAITING_ORDER'])),snap=>{
+  stop=onSnapshot(query(collection(db,'tasks'),where('createdByUid','==',currentUid),where('status','in',['WAITING_DEPOSIT','WAITING_ORDER'])),{includeMetadataChanges:true},snap=>{
    if(snap.metadata.fromCache)return; // Never announce a partial cached snapshot.
    void serialize(async()=>{
     if(captured!==epoch||auth.currentUser?.uid!==currentUid)return;
-    rows=snap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>allowed(parseConversation(t.url))).map(t=>({id:t.id,status:t.status,createdByUid:t.createdByUid,saleWaitingAt:historyTime(t.saleWaitingAt)||historyTime(t.updatedAt)||0}));
+    rows=snap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>allowed(parseConversation(t.url))).map(t=>({id:t.id,status:t.status,createdByUid:t.createdByUid,updatedByUid:t.updatedByUid,saleWaitingAt:waitingTime(t)}));
     const next=reconcileHandoffs(state,rows,currentUid);state=next.state;summary=next.summary;
     await chrome.storage.local.set({[storeKey]:state}).catch(()=>{});
     if(captured!==epoch||auth.currentUser?.uid!==currentUid)return;

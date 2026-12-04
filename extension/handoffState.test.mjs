@@ -23,3 +23,5 @@ test('acknowledging one group preserves other unread; new event for same task st
  const moved=reconcileHandoffs(next.state,[row('a','WAITING_ORDER',2)],'sale');
  assert.equal(moved.summary.deposit,0);assert.equal(moved.summary.newOrder,1);assert.equal(moved.added,1);
 });
+
+test('own status change updates counts without an alert',()=>{const r=reconcileHandoffs({known:[],seen:[]},[{...row('a','WAITING_ORDER'),updatedByUid:'sale'}],'sale');assert.equal(r.summary.order,1);assert.equal(r.summary.newOrder,0);assert.equal(r.added,0);});

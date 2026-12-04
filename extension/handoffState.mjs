@@ -6,6 +6,8 @@ export function reconcileHandoffs(previous,rows,uid){
  const known=current.map(r=>r.key);
  // First installation establishes a baseline rather than celebrating old backlog.
  if(!previous)for(const key of known)seen.add(key);
+ // A Sale's own transition is not a new handoff notification.
+ for(const r of current)if(!before.has(r.key)&&r.updatedByUid===uid)seen.add(r.key);
  const next={known,seen:known.filter(key=>seen.has(key))};
  const fresh=current.filter(r=>!seen.has(r.key));
  const added=previous?fresh.filter(r=>!before.has(r.key)):[];

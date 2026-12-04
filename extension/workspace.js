@@ -1,6 +1,7 @@
 import {send,statusLabel,icon} from './ui.js';
 import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
 import {planQuick,resolveQuickChoice,quickEligible} from './quickSelection.mjs';
+import {handoffKey} from './handoffState.mjs';
 export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHandoffSeen=()=>{}}){
  let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,code='',account=null,conversationKey=null,pending=null,choiceId='',draftTaskId=null,handoff=null;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -27,10 +28,13 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
  async function openHandoff(id){
   if(busy||!['deposit','order'].includes(id))return;
   const snapshot=handoff?.items?.filter(t=>t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER'))||[];
+  const previousAccount=account;
   scope='mine';if(view==='direct'){pending=null;choiceId='';}view=id;
-  const ok=await reload(true);if(!ok||view!==id||scope!=='mine')return;
-  const ids=new Set((data?.rows||[]).filter(t=>t.createdByUid===data.user.uid&&t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER')).map(t=>t.id));
-  onHandoffSeen(snapshot.filter(t=>ids.has(t.id)).map(t=>t.key));
+  const ok=await reload(true);if(!ok||!data?.user||(previousAccount&&account!==previousAccount))return;
+  if(view!==id&&view!=='')return;
+  scope='mine';view=id;render();
+  const keys=new Set((data.rows||[]).filter(t=>t.createdByUid===data.user.uid&&t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER')).map(handoffKey));
+  onHandoffSeen(snapshot.filter(t=>keys.has(t.key)).map(t=>t.key));
  }
  function toggle(id){if(view==='direct'){pending=null;choiceId='';}view=view===id?'':id;render();}
  function render(){

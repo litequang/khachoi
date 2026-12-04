@@ -16,7 +16,7 @@ let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=nu
 const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').click():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:()=>load(true),onHandoffSeen:keys=>handoffs.seen(keys)});
 const notice=mountHandoffNotice($('handoff-notice'),$('handoff-badges'),{onOpen:async group=>{notice.dismiss();if($('panel').hidden){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place(true);await load();}await workspace.openHandoff(group);},motion:()=>settings.handoffAnimation!==false,onResize:()=>place()});
 const handoffs=connectHandoffs({enabled:()=>settings.floating&&chatPage(location.href),visible:()=>document.visibilityState==='visible'&&document.hasFocus(),onUpdate:(summary,animate)=>{notice.update(summary,animate&&$('panel').hidden);workspace.setHandoff(summary);}});
-document.addEventListener('visibilitychange',()=>handoffs.refresh());window.addEventListener('blur',()=>handoffs.refresh());window.addEventListener('pagehide',()=>handoffs.stop());
+document.addEventListener('visibilitychange',()=>handoffs.refresh());window.addEventListener('blur',()=>handoffs.refresh());window.addEventListener('pagehide',e=>{if(!e.persisted)handoffs.stop();});window.addEventListener('pageshow',()=>handoffs.refresh());
 function chatPage(raw){try{const u=new URL(raw);return /^\/admin\/apps\/socials?-channel\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(u.pathname);}catch{return false;}}
 function place(reposition=false) {
   if(settings.position) {
