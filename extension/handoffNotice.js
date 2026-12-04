@@ -28,7 +28,9 @@ export function mountHandoffNotice(el,badges,{onOpen,motion,onResize}){
  }
  return {dismiss,update(summary,animate){
   const oldName=data?.displayName;data=summary;
-  if(animate&&summary&&handoffGroup(summary)){phrase=pick(summary,summary.displayName);shown=true;clearTimeout(timer);timer=setTimeout(dismiss,5000);el.classList.toggle('handoff-animate',motion());}
+  if(animate&&summary&&handoffGroup(summary)){phrase=pick(summary,summary.displayName);shown=true;clearTimeout(timer);el.classList.toggle('handoff-animate',motion());
+   // End only the motion, not the notification. Sale dismisses explicitly.
+   timer=setTimeout(()=>{el.classList.remove('handoff-animate');timer=null;},5000);}
   else if(shown&&summary&&handoffGroup(summary)&&(phrase?.group!==handoffGroup(summary)||oldName!==summary.displayName)){phrase=pick(summary,summary.displayName);}
   render();onResize?.();return shown&&!el.hidden;
  }};

@@ -186,3 +186,6 @@ One realtime Firestore query per logged-in SALE browser, scoped to creator UID a
 
 ## 1.4.2 — Reliable alert delivery
 Do not consume an alert just because no Sapo tab is visible. Persist delivered event keys separately from read state; send to one visible tab, prefer focused, retry until client confirms display. Opening the work panel no longer suppresses notice; place beside panel if possible. First-install existing backlog remains silent; new handoffs only. Floating subtitle reports listener error and tooltip code. Popup settings has a local preview (not a real notification). Same scoped listener and index; no new Firestore queries for this fix. Real production two-machine verification remains required.
+
+## 1.4.3 — Persistent visible handoff
+The 5-second timer now stops motion only; the notice remains visible in the current Sapo page until Sale clicks ×, Để lát nữa, opens a category, or no unread handoffs remain. The same card updates with new arrivals. No change to listener, rules, index or quota. Reloading a page is not a new handoff.
