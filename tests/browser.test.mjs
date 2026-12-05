@@ -276,7 +276,7 @@ test('fixed workspace keeps main geometry with empty/full independent left list 
       }}};
     });
     await page.addScriptTag({path:resolve('extension-dist/content.js')});
-    const click=text=>page.evaluate(text=>Array.from(__root.querySelectorAll('button')).find(b=>b.textContent.trim()===text).click(),text);
+    const click=text=>page.evaluate(text=>Array.from(__root.querySelectorAll('.work-side .work-filter button')).find(b=>b.textContent.trim()===text).click(),text);
     await page.evaluate(()=>__root.getElementById('toggle').click());
     await page.waitForFunction(()=>__root.getElementById('workspace').textContent.includes('60'));
     const geometry=()=>page.evaluate(()=>{const r=__root.getElementById('panel').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});
@@ -452,6 +452,9 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`status dropdown ${role}: ge
   await draft('CANCEL');await page.mouse.click(3,3);assert.equal(await hidden(),true);
   assert.equal((await writes()).length,0);
   assert.equal(await page.evaluate(()=>__messages.length),readBefore,'menu open/close uses no reads');
+  await open('q1');
+  const heading=await page.evaluate(()=>{const r=__root.querySelector('.head strong').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
+  await page.mouse.click(heading.x,heading.y);assert.equal(await hidden(),true,'clicking elsewhere inside the closed shadow root closes the menu');
   await open('q1');await draft('ESC');await page.keyboard.press('Escape');assert.equal(await hidden(),true);
   await open('q1');await draft('SWITCH');await open('q0');
   assert.equal(await page.evaluate(()=>__root.querySelector('.conversation-menu-order input')),null);
@@ -467,6 +470,18 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`status dropdown ${role}: ge
    await choose(kind);await page.waitForFunction(kind=>__rows[1].status===kind,kind);
    assert.equal(await page.evaluate(()=>__rows[0].status),'DESIGNING');assert.equal((await writes()).slice(before)[0].id,'q1');
   }
+  await setRows(2);
+  await page.evaluate(()=>{__flow={mode:'order',id:'q0',key:location.hostname+':A',expectedStatus:'DESIGNING',expiresAt:Date.now()+300000};__root.getElementById('refresh').click();});
+  await page.waitForFunction(()=>__root.querySelector('.action-active'));
+  await open('q1');
+  assert.equal(await page.evaluate(()=>Array.from(__root.querySelectorAll('.conversation-menu-item')).every(b=>b.disabled)),true,'a held order disables mutations on other rows');
+  await open('q0');
+  assert.equal(await page.evaluate(()=>__root.querySelector('.conversation-menu-item[data-state="WAITING_DEPOSIT"]').disabled),true,'holding an order prevents changing its stage');
+  const heldBefore=(await writes()).length;
+  await draft('SO-HELD');await confirm();
+  await page.waitForFunction(()=>__rows[0].status==='SAPO_ORDERED');
+  assert.deepEqual((await writes()).slice(heldBefore).map(m=>[m.type,m.id,m.code]),[['FINISH_ORDER','q0','SO-HELD']]);
+  assert.equal(await page.evaluate(()=>__rows[1].status),'DESIGNING');
   await setRows(2);await open('q1');await draft('STALE');const before=(await writes()).length;
   await page.evaluate(()=>history.pushState(null,'','?conversationId=B'));
   await page.waitForFunction(()=>__root.querySelector('.conversation-menu').hidden&&__root.querySelectorAll('.conversation-task-row').length===0);

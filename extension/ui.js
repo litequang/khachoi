@@ -184,6 +184,8 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .handoff-badge.design{background:#2563eb}.handoff-item.design{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}.handoff-design-next{background:#2563eb;color:#fff;font-weight:650;padding:8px;border-radius:8px}.handoff-animate .handoff-item.design .handoff-pict{animation:handoff-wave .8s ease-in-out 4}
 
 .conversation-current{gap:3px;padding:6px}
+.fixed-main #workspace>.conversation-current{flex-shrink:1;min-height:0;grid-template-rows:auto minmax(0,1fr)}
+.fixed-main .conversation-task-list{min-height:0}
 .conversation-task-list{max-height:120px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-width:0}
 .conversation-task-row{display:flex;align-items:center;gap:5px;min-height:32px;border-bottom:1px solid #e7edf4;min-width:0}
 .conversation-task-row:last-child{border-bottom:0}.conversation-task-icon{flex:none;width:18px;display:grid;place-items:center}.conversation-task-icon .ui-icon{width:15px;height:15px}
