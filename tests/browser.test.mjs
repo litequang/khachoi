@@ -104,7 +104,7 @@ test('floating button has an icon, opens accessibly and stays inside the viewpor
   } finally { await browser.close(); }
 });
 
-for (const host of ['in-dongduong.mysapogo.com','tui-giay-banh-mi-ha-noi.mysapo.net'])
+for (const host of ['in-dongduong.mysapogo.com','in-dong-duong.mysapogo.com','tui-giay-banh-mi-ha-noi.mysapo.net','new-shop.mysapogo.com','another-shop.mysapo.net'])
 for (const role of ['SALE', 'ADMIN', 'DESIGNER']) test(`built MV3 ${host} ${role}: login, design and order workflow`, { timeout: 45000 }, async () => {
   const sapoPath=host.endsWith('.mysapo.net')?'/admin/apps/social-channel/social/all':'/admin/apps/socials-channel/facebook/all';
   const sapoUrl='https://'+host+sapoPath;

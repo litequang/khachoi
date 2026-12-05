@@ -9,8 +9,8 @@
     "activeTab"
   ],
   "host_permissions": [
-    "https://tui-giay-banh-mi-ha-noi.mysapo.net/*",
-    "https://in-dongduong.mysapogo.com/*",
+    "https://*.mysapo.net/*",
+    "https://*.mysapogo.com/*",
     "https://identitytoolkit.googleapis.com/*",
     "https://securetoken.googleapis.com/*",
     "https://firestore.googleapis.com/*"
@@ -28,8 +28,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://tui-giay-banh-mi-ha-noi.mysapo.net/admin/apps/*",
-        "https://in-dongduong.mysapogo.com/admin/apps/*"
+        "https://*.mysapo.net/admin/apps/*",
+        "https://*.mysapogo.com/admin/apps/*"
       ],
       "js": [
         "content.js"

@@ -11,8 +11,8 @@ const app = initializeApp({
 });
 const auth = initializeAuth(app,{persistence:indexedDBLocalPersistence});
 const db = getFirestore(app);
-const supported = new Set(['tui-giay-banh-mi-ha-noi.mysapo.net','in-dongduong.mysapogo.com']);
-const allowed = c => c && supported.has(c.tenant) ? c : null;
+const supported = host => /^[a-z0-9-]+\.(mysapo\.net|mysapogo\.com)$/.test(host);
+const allowed = c => c && supported(c.tenant) ? c : null;
 const TTL=60000, PAGE=20;
 let profileCache=null, readyCache=null, generation=0, sessionGeneration=0;
 let queueFlight=null;
@@ -94,7 +94,7 @@ async function history(c,cursor) {
   return {rows:compact(snap.docs.map(d=>({...d.data(),id:d.id})),c),next:snap.size===PAGE?{ms:last.data().conversationSortMs,id:last.id}:null};
 }
 function supportedPage(raw){
-  try{const u=new URL(raw);return u.protocol==='https:'&&supported.has(u.hostname)&&!u.port&&!u.username&&!u.password&&/^\/admin\/apps\/socials?-channel\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(u.pathname);}catch{return false;}
+  try{const u=new URL(raw);return u.protocol==='https:'&&supported(u.hostname)&&!u.port&&!u.username&&!u.password&&/^\/admin\/apps\/socials?-channel\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i.test(u.pathname);}catch{return false;}
 }
 function queueRow(d){
   const t=d.data();return {id:d.id,name:String(t.name||''),url:t.url,status:t.status,createdByUid:t.createdByUid||'',createdByName:t.createdByName||'',linkClickCount:t.linkClickCount||0,createdAt:createdTime(t),lastDesignOpenedAt:designTime(t),saleWaitingAt:waitingTime(t)};

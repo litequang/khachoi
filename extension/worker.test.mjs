@@ -89,10 +89,44 @@ test('navigation badge uses session cache only; popup cache survives worker rest
   assert.equal(restarted.taskReads().length, 3);
 });
 
+test('actual In Dong Duong shop is allowed without extra queries or cross-tenant matches',async()=>{
+ const actual='https://in-dong-duong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=A&tenant=in-dong-duong.mysapogo.com';
+ const f=fixture({tabUrl:actual,rows:[
+  {id:'actual',url:actual,name:'Actual shop',status:'DESIGNING'},
+  {id:'legacy',url:actual.replaceAll('in-dong-duong','in-dongduong'),name:'Legacy shop',status:'DESIGNING'}
+ ]});
+ const result=await f.send({type:'CONTEXT'},f.popup);
+ assert.equal(result.ok,true);
+ assert.equal(result.conversation.tenant,'in-dong-duong.mysapogo.com');
+ assert.deepEqual(result.rows.map(t=>t.id),['actual']);
+ assert.equal(f.taskReads().length,1);
+ await f.send({type:'CONTEXT'},f.popup);
+ assert.equal(f.taskReads().length,1);
+ const rejected=fixture({tabUrl:actual.replaceAll('mysapogo.com','mysapogo.com.evil.test')});
+ assert.equal((await rejected.send({type:'CONTEXT'},rejected.popup)).conversation,null);
+ assert.equal(rejected.taskReads().length,0);
+});
+
 test('handoff diagnostics require the trusted popup and do not query tasks',async()=>{
  const f=fixture();assert.equal((await f.send({type:'HANDOFF_DIAGNOSTICS'})).ok,false);
  const result=await f.send({type:'HANDOFF_DIAGNOSTICS'},f.popup);
  assert.equal(result.ok,true);assert.equal(result.diagnostics.status,'unavailable');assert.equal(f.state.reads.length,0);
+});
+
+test('any Sapo shop is accepted; spoofed hosts, wrong tenants and unrelated routes are rejected',async()=>{
+ for(const host of ['new-shop.mysapogo.com','another-shop.mysapo.net']){
+  const actual=`https://${host}/admin/apps/socials-channel/facebook/all?conversationId=A&tenant=${host}`;
+  const f=fixture({tabUrl:actual});
+  const result=await f.send({type:'CONTEXT'},f.popup);
+  assert.equal(result.ok,true);
+  assert.equal(result.conversation.tenant,host);
+  assert.equal(f.taskReads().length,1);
+  for(const invalid of [actual.replaceAll(host,host+'.evil.test'),actual.replace('/socials-channel/','/products/'),actual.replace('https:','http:'),actual.replace('tenant='+host,'tenant=other-shop.mysapo.net')]){
+   const bad=fixture({tabUrl:invalid});
+   assert.equal((await bad.send({type:'CONTEXT'},bad.popup)).conversation,null);
+   assert.equal(bad.taskReads().length,0);
+  }
+ }
 });
 
 test('concurrent popup loads coalesce task queries', async () => {

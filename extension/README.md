@@ -1,5 +1,14 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+## Sửa nhận diện shop Sapo trong bản 1.6.1
+- Tự nhận shop thuộc `*.mysapogo.com` và `*.mysapo.net` trong manifest và worker, bao gồm tên miền thực tế `in-dong-duong.mysapogo.com`. Bản trước thiếu dấu gạch nối trong allowlist nên không chạy trên shop này.
+- Vẫn bắt buộc HTTPS, đúng đường dẫn Social Channel, tenant trùng hostname và conversationId hợp lệ; từ chối tên miền giả dạng như `shop.mysapogo.com.evil.test`. Không gộp tenant, không sửa URL hoặc khóa hội thoại của task cũ.
+- Không đổi giao diện, Rules, Indexes, schema, listener, TTL hoặc truy vấn Firebase; mỗi shop mới dùng cùng cache/quy trình hiện có.
+- ZIP production 1.6.1 được build lại tại `releases/KhachOi-Extension-v1.6.1.zip`; checksum hiện tại nằm trong file `.zip.sha256` đi kèm. Bản ZIP/bản cài trước sửa tên miền được sao lưu ngoài repo.
+- Bổ sung kiểm tra manifest, host thực tế, shop mới trên cả hai đuôi, chống giả mạo và tách tenant; smoke Chrome MV3 chạy SALE/ADMIN/DESIGNER trên cả shop cũ, shop thực tế và shop mới.
+- Đạt 75/75 test:extension, 25/25 test:smoke, lint và build production. ZIP mới có 6 file, 244.950 byte, SHA256 `25C6C8BDC489143ABAE0F6523107C694DEF702639867B8AD3CE30368F0C762DB`; đã đối chiếu từng file ZIP và thư mục bản cài với build. Backup `E:\CODE\khachoi-backup-sapo-hosts-20261205-155005`.
+- Chưa xác nhận runtime trên trình duyệt cá nhân: lần kiểm tra trước đã dừng do người dùng bấm Escape sau Reload. Cần Reload/nạp lại extension rồi tải lại tab Sapo. Các kết quả/size/checksum bên dưới ghi nhận artifact trước bản sửa tên miền này.
+
 ## Bản 1.6.1 – task đang xử lý và lịch sử tải khi mở danh sách
 - Tích hợp `8e09775ded2fff0da74d4bf0c3b49becf1cf36ee`, giữ phần sửa chống tràn V1.6.0 đang local trước khi cập nhật. Giữ giao diện/khung 320×520, thứ tự thành phần, dropdown nổi và hai nút ở cạnh dưới; lịch sử chỉ nằm trong bảng phụ của Sapo.
 - Công việc của khách chỉ có DESIGNING (Mới tạo/Đang thiết kế từ lượt mở), WAITING_DEPOSIT, WAITING_ORDER. SAPO_ORDERED/NO_ORDER không còn trong khung này nhưng vẫn được giữ trong database và Danh sách Task; có mã Sapo cho task đã lên đơn. Không tự mở bảng phụ sau đổi trạng thái.
@@ -123,7 +132,7 @@ Dùng Node 22, chạy tại thư mục repository:
 6. npm run build:extension
 7. Mở chrome://extensions hoặc edge://extensions, bật Developer mode, Load unpacked, chọn extension-dist. Ghim icon. Đăng nhập bằng tài khoản ADMIN/SALE/DESIGNER đang hoạt động của Khách Ơi. Extension dùng phiên riêng; không đọc cookie Sapo.
 
-Hai shop hiện được cấp quyền: tui-giay-banh-mi-ha-noi.mysapo.net và in-dongduong.mysapogo.com. Thêm shop cần bổ sung manifest và allowlist worker. Không đọc nội dung chat. Nút nổi tự hiện khi URL có conversationId, kéo thả để di chuyển. Popup icon là phương án dự phòng. Đăng nhập chỉ trong trang/popup extension. Số task đang xử lý gồm DESIGNING và WAITING_DEPOSIT; lịch sử hiện cả trạng thái kết thúc.
+Extension nhận các shop thuộc `*.mysapo.net` và `*.mysapogo.com`, không cần thêm từng shop vào manifest/worker. Tenant và conversationId vẫn được kiểm tra riêng, không đọc nội dung chat. Nút nổi tự hiện khi URL có conversationId, kéo thả để di chuyển. Popup icon là phương án dự phòng. Đăng nhập chỉ trong trang/popup extension. Số task đang xử lý gồm DESIGNING, WAITING_DEPOSIT và WAITING_ORDER; lịch sử hiện cả trạng thái kết thúc.
 
 ## Dữ liệu / quota (v1.1)
 - Không quét collection tasks trong extension. Chuyển hội thoại và nút nổi chỉ xem cache phiên trình duyệt; nếu chưa có dữ liệu thì không hiện số. Không polling Firebase. Mở popup đọc task đang xử lý của đúng conversationKey, cache 60 giây tối đa 50 hội thoại (chrome.storage.session, qua service worker restart, không qua đóng Chrome). Nút Làm mới bỏ cache. Số chỉ là ảnh chụp lần đồng bộ gần nhất, không realtime.
