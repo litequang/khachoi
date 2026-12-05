@@ -47,6 +47,6 @@ jobs:
         if: steps.config.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: KhachOi-Extension-v1.6.0
+          name: KhachOi-Extension-v1.6.1
           path: extension-dist/
           if-no-files-found: error
