@@ -17,7 +17,7 @@ export function mountConversationMenu(container,{onAction,onError}){
   const a=anchor.getBoundingClientRect(),list=anchor.closest('.conversation-task-list')?.getBoundingClientRect();
   if(a.bottom<=0||a.top>=innerHeight||list&&(a.bottom<=list.top||a.top>=list.bottom)){close();return;}
   portal.style.width=Math.min(220,innerWidth-16)+'px';portal.style.maxHeight='none';
-  const pos=menuPosition(a,portal.getBoundingClientRect().width,portal.scrollHeight,innerWidth,innerHeight);
+  const pos=menuPosition(a,portal.getBoundingClientRect().width,portal.getBoundingClientRect().height,innerWidth,innerHeight);
   Object.assign(portal.style,{left:pos.left+'px',top:pos.top+'px',maxHeight:pos.maxHeight+'px'});
  }
  function valid(kind){return resolveConversationAction(selection,rows,ctx||{},kind);}

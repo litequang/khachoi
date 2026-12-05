@@ -7,7 +7,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
  let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,account=null,conversationKey=null,handoff=null;
  const menu=mountConversationMenu(el,{onError,onAction:applyConversationAction});
  function currentContext(){const c=getContext();return {key:c?.conversation?.conversationKey,user:data?.user,scope,flow:data?.flow?.mode==='order'?data.flow:null};}
- function conversationRows(){const c=getContext();return [...new Map([...(c?.rows||[]),...(c?.historyRows||[])].map(t=>[t.id,t])).values()];}
+ function conversationRows(){const c=getContext();return [...new Map([...(c?.historyRows||[]),...(c?.rows||[])].map(t=>[t.id,t])).values()];}
  function applyConversationAction({task,kind,code,key,uid}){
   const c=currentContext(),live=conversationRows().find(t=>t.id===task.id);
   if(busy||c.key!==key||c.user?.uid!==uid||live?.status!==task.status||!allowedConversationAction(live,kind,c)){onError('Task hoặc hội thoại đã thay đổi. Hãy thử lại.');return;}
