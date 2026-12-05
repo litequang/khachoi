@@ -12,8 +12,8 @@ wrap.innerHTML='<button class="floating" id="toggle" aria-label="Tạo task Khá
 root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
 decorateBrand(root.querySelector('.head strong'));
-let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,badgeExpiry=0,panelPosition=null;
-const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').click():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:()=>load(true),onHandoffSeen:keys=>handoffs.seen(keys)});
+let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,historyRequest=0,badgeExpiry=0,panelPosition=null;
+const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,historyBusy,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').onclick():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:async()=>{resetHistory();await load(true);},onHandoffSeen:keys=>handoffs.seen(keys)});
 const notice=mountHandoffNotice($('handoff-notice'),$('handoff-badges'),{onOpen:async group=>{notice.dismiss();if($('panel').hidden){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place(true);await load();}await workspace.openHandoff(group);},motion:()=>settings.handoffAnimation!==false,onResize:()=>place()});
 const handoffs=connectHandoffs({enabled:()=>settings.floating&&chatPage(location.href),visible:()=>document.visibilityState==='visible',onUpdate:(summary,animate,status,errorCode)=>{const subtitle=root.querySelector('.floating-subtitle');subtitle.textContent=status==='error'?'Thông báo chưa kết nối':'Công việc';subtitle.title=status==='ready'?'Thông báo công việc: đã kết nối':status==='error'?'Thông báo lỗi: '+errorCode:status==='connecting'?'Đang kết nối thông báo':'';const shown=notice.update(summary,animate&&document.visibilityState==='visible'&&chatPage(location.href)&&settings.floating);workspace.setHandoff(summary);return shown&&animate&&document.visibilityState==='visible';}});
 document.addEventListener('visibilitychange',()=>handoffs.refresh());window.addEventListener('blur',()=>handoffs.refresh());window.addEventListener('pagehide',e=>{if(!e.persisted)handoffs.stop();});window.addEventListener('pageshow',()=>handoffs.refresh());
@@ -38,7 +38,8 @@ function place(reposition=false) {
 }
 let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('msg').textContent=value;$('msg').className='work-toast '+(error?'error':'notice');$('msg').hidden=!value;if(value)toastTimer=setTimeout(()=>{$('msg').hidden=true;},4500);}
 function closePanel(){workspace.closeMenu();$('panel').hidden=true;panelPosition=null;$('toggle').setAttribute('aria-expanded','false');}
-function clear() {$('panel').classList.add('no-create');$('who').textContent='';badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
+function resetHistory(){historyRequest++;historyRows=[];historyCursor=null;historyLoaded=false;historyBusy=false;$('history').disabled=false;}
+function clear() {$('panel').classList.add('no-create');$('who').textContent='';badgeExpiry=0;resetHistory();$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;renderIdentity($('who'),data.user);
   $('login').hidden=!!data.user;$('form').hidden=!data.user||!data.conversation;$('panel').classList.toggle('no-create',!data.user||!data.conversation);$('actions').hidden=!data.user||!data.conversation;
@@ -47,7 +48,7 @@ function apply(data) {
   // Looking at history must not extend the badge's lifetime.
   void badge();
   $('history').hidden=!data.user||!data.conversation||(historyLoaded&&!historyCursor);$('history').textContent=historyLoaded?'Xem thêm 20 task':'Lịch sử (20 task)';
-  if(data.user&&data.conversation){const rows=[...data.rows,...historyRows];renderRows($('rows'),rows);attachTaskActions($('rows'),rows,{getContext:()=>current,onError:e=>message(e,true),onChanged:async()=>{historyRows=[];historyCursor=null;historyLoaded=false;await load(true);await workspace.reload();}});}else $('rows').replaceChildren();
+  if(data.user&&data.conversation){const rows=[...data.rows,...historyRows];renderRows($('rows'),rows);attachTaskActions($('rows'),rows,{getContext:()=>current,onError:e=>message(e,true),onChanged:async()=>{resetHistory();await load(true);await workspace.reload();}});}else $('rows').replaceChildren();
   workspace.contextChanged();
   place();
 }
@@ -62,10 +63,10 @@ async function badge() {
   try{const d=await send({type:'BADGE',key});if(captured!==epoch||d.conversation?.conversationKey!==key)return;$('count').hidden=d.count===null;$('count').textContent=d.count??'';badgeExpiry=d.expiresAt||0;place();}catch{}
 }
 $('history').onclick=async()=>{
-  if(historyBusy||!current?.user)return;
-  const captured=epoch;historyBusy=true;$('history').disabled=true;
-  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});if(captured!==epoch)return;historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');workspace.contextChanged();}
-  catch(e){if(captured===epoch)message(e.message,true);}finally{historyBusy=false;$('history').disabled=false;}
+  if(historyBusy||!current?.user||!current.conversation||(historyLoaded&&!historyCursor))return;
+  const captured=epoch,token=++historyRequest;historyBusy=true;$('history').disabled=true;workspace.contextChanged();
+  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});if(captured!==epoch||token!==historyRequest||!current?.user)return;historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');workspace.contextChanged();}
+  catch(e){if(captured===epoch&&token===historyRequest)message(e.message,true);}finally{if(token===historyRequest){historyBusy=false;$('history').disabled=false;workspace.contextChanged();}}
 };
 async function resume(){try{const r=await send({type:'RESUME_FLOW'});if(r.resume&&settings.floating&&chatPage(location.href)){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place(true);await load();await workspace.reload();}}catch{}}
 function check() {
@@ -81,10 +82,10 @@ chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.setting
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.workRevision&&!$('panel').hidden){void workspace.reload();}if(area==='local'&&changes.authRevision){notice.update(null,false);workspace.setHandoff(null);handoffs.refresh();epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();handoffs.refresh();$('count').hidden=true;if(key&&settings.floating)void badge();}});
 setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',()=>place(true));
 window.addEventListener('focus',()=>{check();handoffs.refresh();if(!settings.floating||!chatPage(location.href))return;if($('panel').hidden){if(key)void badge();}else{void load();void workspace.reload();}});
-$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if($('panel').hidden)workspace.closeMenu();if(!$('panel').hidden){place();historyRows=[];historyCursor=null;historyLoaded=false;void load();void workspace.reload();if(key)$('name').focus();}};
+$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if($('panel').hidden)workspace.closeMenu();if(!$('panel').hidden){place();void load();void workspace.reload();if(key)$('name').focus();}};
 $('close').onclick=closePanel;
 $('login').onclick=()=>send({type:'OPEN_LOGIN'}).catch(e=>message(e.message,true));
-$('refresh').onclick=()=>{historyRows=[];historyCursor=null;historyLoaded=false;void load(true);void workspace.reload(true);};
+$('refresh').onclick=()=>{resetHistory();void load(true).then(()=>workspace.refreshOpenHistory());void workspace.reload(true);};
 $('name').oninput=()=>{duplicateName='';message('');};
 $('form').onsubmit=async e=>{
   e.preventDefault();check();if(busy||!current?.user||!key)return;

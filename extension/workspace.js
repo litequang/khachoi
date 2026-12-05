@@ -3,11 +3,12 @@ import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transition
 import {mountConversationMenu} from './conversationMenu.js';
 import {allowedConversationAction} from './conversationStatus.mjs';
 import {handoffKey} from './handoffState.mjs';
+import {splitConversationLists,needsFirstHistory} from './conversationLists.mjs';
 export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHandoffSeen=()=>{}}){
  let data=null,view='',scope=null,mode=null,filter='all',busy=false,request=0,account=null,conversationKey=null,handoff=null;
  const menu=mountConversationMenu(el,{onError,onAction:applyConversationAction});
  function currentContext(){const c=getContext();return {key:c?.conversation?.conversationKey,user:data?.user,scope,flow:data?.flow?.mode==='order'?data.flow:null};}
- function conversationRows(){const c=getContext();return [...new Map([...(c?.historyRows||[]),...(c?.rows||[])].map(t=>[t.id,t])).values()];}
+ function conversationRows(){const c=getContext();return splitConversationLists(c?.rows,c?.historyRows).current;}
  function applyConversationAction({task,kind,code,key,uid}){
   const c=currentContext(),live=conversationRows().find(t=>t.id===task.id);
   if(busy||c.key!==key||c.user?.uid!==uid||live?.status!==task.status||!allowedConversationAction(live,kind,c)){onError('Task hoặc hội thoại đã thay đổi. Hãy thử lại.');return;}
@@ -33,7 +34,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
     r=await send({type:'FINISH_ORDER',id:m.id,key:m.key,code:m.code,tabId});
    }else r=await send({...m,tabId});
    if(r.empty)onError('Không còn công việc trong vòng xử lý này.');
-   if(r.changed||r.skipped||r.reset){menu.close();if(r.changed)await onChanged?.();await reload();}
+   if(r.changed||r.skipped||r.reset){menu.close();if(r.changed){await onChanged?.();await refreshOpenHistory();}await reload();}
    else if(r.opened||r.renewed)await reload();
   }catch(e){onError(e.message);await reload();}
   finally{busy=false;render();}
@@ -61,13 +62,14 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   const keys=new Set((data.rows||[]).filter(t=>t.createdByUid===data.user.uid&&t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER')).map(handoffKey));
   onHandoffSeen(snapshot.filter(t=>keys.has(t.key)).map(t=>t.key));
  }
- function toggle(id){menu.close();view=view===id?'':id;render();}
+ function toggle(id){menu.close();view=view===id?'':id;render();void refreshOpenHistory();}
+ async function refreshOpenHistory(){const c=getContext();if(needsFirstHistory(view,c))await c.loadHistory();}
  function render(){
   el.replaceChildren();if(side){side.replaceChildren();side.hidden=true;}
   el.closest('.fixed-main')?.classList.toggle('order-active',!!(data?.user&&data.flow?.mode==='order'&&data.flow.id));
   if(!data?.user){menu.close();return;}
   const rows=data.rows||[],design=canDesign(data.user.role),ctx=getContext(),key=ctx?.conversation?.conversationKey;
-  if(conversationKey!==key){conversationKey=key;menu.close();}
+  if(conversationKey!==key){conversationKey=key;menu.close();if(['current','history'].includes(view))view='';}
   const selected=scope==='mine'?rows.filter(t=>t.createdByUid===data.user.uid):rows;
   const queue=designQueue(selected),deposit=saleQueue(selected,'WAITING_DEPOSIT'),order=saleQueue(selected,'WAITING_ORDER');
   const groups=[['tasks','Task',queue],['deposit','Đợi cọc',deposit],['order','Đợi lên đơn',order]];
@@ -117,9 +119,16 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   if(['current','history'].includes(view)){
    const list=node('div',undefined,'work-list');pane.append(list);
    if(!key){list.append(node('p','Chưa chọn hội thoại.','muted'));return;}
-   const items=view==='current'?(ctx?.rows||[]):(ctx?.historyRows||[]);
-   renderConversation(list,items,{getContext,onError,onChanged:async()=>{await onChanged?.();await reload();}});
-   if(view==='history'&&ctx?.loadHistory) pane.append(btn(ctx.historyLoaded?'Xem thêm 20 task':'Tải lịch sử (20 task)',()=>ctx.loadHistory()));
+   const lists=splitConversationLists(ctx?.rows,ctx?.historyRows);
+   const options={getContext,onError,onChanged:async()=>{await onChanged?.();await refreshOpenHistory();await reload();}};
+   if(view==='current'){
+    list.append(node('h4','Đang xử lý ('+lists.current.length+')','conversation-list-heading'));
+    renderConversation(list,lists.current,options);
+   }
+   list.append(node('h4','Đã kết thúc'+(ctx.historyLoaded?' ('+lists.done.length+(ctx.loadHistory?'+':'')+')':''),'conversation-list-heading'));
+   if(ctx.historyLoaded||lists.done.length)renderConversation(list,lists.done,options);
+   else list.append(node('small',ctx.historyBusy?'Đang tải lịch sử…':'Chưa tải lịch sử','muted'));
+   if(ctx.loadHistory){const more=btn(ctx.historyBusy?'Đang tải…':ctx.historyLoaded?'Xem thêm 20 task':'Tải lịch sử (20 task)',()=>ctx.loadHistory());more.disabled=busy||ctx.historyBusy;pane.append(more);}
    return;
   }
   let items=groups.find(g=>g[0]===view)?.[2]||[];
@@ -140,10 +149,10 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
  }
  async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;menu.close();conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';}render();return true;}catch(e){if(n===request){onError(e.message);}return false;}}
  function clear(){request++;handoff=null;data=null;account=null;view='';conversationKey=null;menu.close();render();}
- return {reload,clear,contextChanged:render,openHandoff,closeMenu:menu.close,setHandoff(value){handoff=value;if(data?.user)render();}};
+ return {reload,clear,contextChanged:render,refreshOpenHistory,openHandoff,closeMenu:menu.close,setHandoff(value){handoff=value;if(data?.user)render();}};
 }
 function renderConversation(el,rows,options){
- for(const t of rows){const row=document.createElement('div');row.className='task';row.dataset.taskId=t.id;const title=document.createElement('span');title.textContent=t.name;const status=document.createElement('small');status.textContent=statusLabel[t.status]||t.status;row.append(title,status);el.append(row);}
+ for(const t of rows){const row=document.createElement('div');row.className='task';row.dataset.taskId=t.id;const title=document.createElement('span');title.textContent=t.name;const status=document.createElement('small');status.textContent=statusLabel[t.status]||t.status;row.append(title,status);if(t.status==='SAPO_ORDERED'&&t.sapoOrderCode){const code=document.createElement('small');code.className='conversation-history-code';code.textContent='Mã Sapo: '+t.sapoOrderCode;row.append(code);}el.append(row);}
  if(!rows.length)el.textContent='Chưa có task.';
  attachTaskActions(el,rows,options);
 }

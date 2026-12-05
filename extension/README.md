@@ -211,3 +211,6 @@ DESIGNER uses a single status=DESIGNING + linkClickCount=0 listener shared by Sa
 
 ## 1.6.0 — Current conversation status menus
 Replace shared quick actions with task rows (icon/name/status) and a viewport-clamped portal outside scrolling workspace. Click outside, trigger again, Escape, context change or successful action closes it. Order code is bound to exact selected row; direct finish uses existing lease and stale checks. The list shows active tasks, plus already loaded history (read-only in the compact menu; reopening stays in history). Scope and order lease limit actions; all current customer rows remain visible. New/designing derived from existing click count. No new Firebase queries or rules/index changes.
+
+## 1.6.1 — Active conversation and history separation
+Compact customer list shows only DESIGNING, WAITING_DEPOSIT and WAITING_ORDER. Both footer views lazily load the same 20-row terminal history pages; Danh sách Task includes active and completed sections, Lịch sử only completed. Sapo code displayed from existing documents. Reuse loaded pages until mutation, explicit refresh or conversation/account change; ignore stale responses. No new listener, rules or index.

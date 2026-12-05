@@ -67,7 +67,7 @@ async function saveCache(uid,key,rows) {
   cacheQueue=work;await work;
 }
 function compact(rows,c) {
-  return rows.filter(t=>taskMatches(t,c)).map(t=>({id:t.id,name:String(t.name||''),status:t.status,createdByUid:t.createdByUid||'',createdAt:t.conversationSortMs||0,linkClickCount:t.linkClickCount||0})).sort((a,b)=>b.createdAt-a.createdAt);
+  return rows.filter(t=>taskMatches(t,c)).map(t=>({id:t.id,name:String(t.name||''),status:t.status,createdByUid:t.createdByUid||'',createdAt:t.conversationSortMs||0,linkClickCount:t.linkClickCount||0,...(t.status==='SAPO_ORDERED'?{sapoOrderCode:String(t.sapoOrderCode||'')}: {})})).sort((a,b)=>b.createdAt-a.createdAt);
 }
 async function activeTasks(uid,c,force=false) {
   const id=keyFor(uid,c.conversationKey);
