@@ -7,3 +7,9 @@ export function splitConversationLists(rows=[],history=[]){
  return {current,done,all:[...current,...done]};
 }
 export const needsFirstHistory=(view,context)=>['current','history'].includes(view)&&!!context?.conversation&&!!context?.user&&!context.historyLoaded&&!context.historyBusy&&typeof context.loadHistory==='function';
+// A successful known write can patch the shared pages without another query.
+export function rememberConversationChange(history=[],change){
+ if(!change?.task?.id)return history;
+ const rest=history.filter(t=>t.id!==change.task.id);
+ return terminal.has(change.status)?[...rest,{...change.task,status:change.status,...(change.status==='SAPO_ORDERED'?{sapoOrderCode:String(change.code||'').trim()}: {})}]:rest;
+}

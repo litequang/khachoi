@@ -3,6 +3,7 @@ import { defaults,send,renderRows,openCount,css,decorateBrand,renderIdentity } f
 import {mountWorkspace,attachTaskActions} from './workspace.js';
 import {connectHandoffs} from './handoffClient.js';
 import {mountHandoffNotice} from './handoffNotice.js';
+import {rememberConversationChange} from './conversationLists.mjs';
 const host=document.createElement('div');
 host.style.cssText='all:initial;position:fixed;right:18px;bottom:90px;z-index:2147483646;display:none';
 const root=host.attachShadow({mode:'closed'});
@@ -13,7 +14,7 @@ root.append(style,wrap);document.documentElement.append(host);
 const $=id=>root.getElementById(id);
 decorateBrand(root.querySelector('.head strong'));
 let settings={...defaults},url='',key='',epoch=0,current=null,busy=false,drag=null,skipClick=false,duplicateName='',historyRows=[],historyCursor=null,historyLoaded=false,historyBusy=false,historyRequest=0,badgeExpiry=0,panelPosition=null;
-const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,historyBusy,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').onclick():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:async()=>{resetHistory();await load(true);},onHandoffSeen:keys=>handoffs.seen(keys)});
+const workspace=mountWorkspace($('workspace'),{getContext:()=>current?{...current,historyRows,historyLoaded,historyBusy,loadHistory:(!historyLoaded||historyCursor)?()=>$('history').onclick():null}:null,side:$('work-side'),onError:e=>message(e,true),onChanged:refreshAfterChange,onHandoffSeen:keys=>handoffs.seen(keys)});
 const notice=mountHandoffNotice($('handoff-notice'),$('handoff-badges'),{onOpen:async group=>{notice.dismiss();if($('panel').hidden){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place(true);await load();}await workspace.openHandoff(group);},motion:()=>settings.handoffAnimation!==false,onResize:()=>place()});
 const handoffs=connectHandoffs({enabled:()=>settings.floating&&chatPage(location.href),visible:()=>document.visibilityState==='visible',onUpdate:(summary,animate,status,errorCode)=>{const subtitle=root.querySelector('.floating-subtitle');subtitle.textContent=status==='error'?'Thông báo chưa kết nối':'Công việc';subtitle.title=status==='ready'?'Thông báo công việc: đã kết nối':status==='error'?'Thông báo lỗi: '+errorCode:status==='connecting'?'Đang kết nối thông báo':'';const shown=notice.update(summary,animate&&document.visibilityState==='visible'&&chatPage(location.href)&&settings.floating);workspace.setHandoff(summary);return shown&&animate&&document.visibilityState==='visible';}});
 document.addEventListener('visibilitychange',()=>handoffs.refresh());window.addEventListener('blur',()=>handoffs.refresh());window.addEventListener('pagehide',e=>{if(!e.persisted)handoffs.stop();});window.addEventListener('pageshow',()=>handoffs.refresh());
@@ -39,6 +40,7 @@ function place(reposition=false) {
 let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('msg').textContent=value;$('msg').className='work-toast '+(error?'error':'notice');$('msg').hidden=!value;if(value)toastTimer=setTimeout(()=>{$('msg').hidden=true;},4500);}
 function closePanel(){workspace.closeMenu();$('panel').hidden=true;panelPosition=null;$('toggle').setAttribute('aria-expanded','false');}
 function resetHistory(){historyRequest++;historyRows=[];historyCursor=null;historyLoaded=false;historyBusy=false;$('history').disabled=false;}
+async function refreshAfterChange(change){check();if(change?.key===key&&change?.uid===current?.user?.uid)historyRows=rememberConversationChange(historyRows,change);await load(true);}
 function clear() {$('panel').classList.add('no-create');$('who').textContent='';badgeExpiry=0;resetHistory();$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;renderIdentity($('who'),data.user);
@@ -48,7 +50,7 @@ function apply(data) {
   // Looking at history must not extend the badge's lifetime.
   void badge();
   $('history').hidden=!data.user||!data.conversation||(historyLoaded&&!historyCursor);$('history').textContent=historyLoaded?'Xem thêm 20 task':'Lịch sử (20 task)';
-  if(data.user&&data.conversation){const rows=[...data.rows,...historyRows];renderRows($('rows'),rows);attachTaskActions($('rows'),rows,{getContext:()=>current,onError:e=>message(e,true),onChanged:async()=>{resetHistory();await load(true);await workspace.reload();}});}else $('rows').replaceChildren();
+  if(data.user&&data.conversation){const rows=[...data.rows,...historyRows];renderRows($('rows'),rows);attachTaskActions($('rows'),rows,{getContext:()=>current,onError:e=>message(e,true),onChanged:async change=>{await refreshAfterChange(change);await workspace.reload();}});}else $('rows').replaceChildren();
   workspace.contextChanged();
   place();
 }
@@ -65,7 +67,7 @@ async function badge() {
 $('history').onclick=async()=>{
   if(historyBusy||!current?.user||!current.conversation||(historyLoaded&&!historyCursor))return;
   const captured=epoch,token=++historyRequest;historyBusy=true;$('history').disabled=true;workspace.contextChanged();
-  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});if(captured!==epoch||token!==historyRequest||!current?.user)return;historyRows=[...new Map([...historyRows,...d.rows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');workspace.contextChanged();}
+  try{const d=await send({type:'HISTORY',key,cursor:historyCursor});check();if(captured!==epoch||token!==historyRequest||!current?.user)return;historyRows=[...new Map([...d.rows,...historyRows].map(t=>[t.id,t])).values()];historyCursor=d.next;historyLoaded=true;apply(current);if(!historyRows.length)message('Chưa có lịch sử đã hoàn thành.');workspace.contextChanged();}
   catch(e){if(captured===epoch&&token===historyRequest)message(e.message,true);}finally{if(token===historyRequest){historyBusy=false;$('history').disabled=false;workspace.contextChanged();}}
 };
 async function resume(){try{const r=await send({type:'RESUME_FLOW'});if(r.resume&&settings.floating&&chatPage(location.href)){$('panel').hidden=false;$('toggle').setAttribute('aria-expanded','true');place(true);await load();await workspace.reload();}}catch{}}

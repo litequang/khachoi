@@ -498,3 +498,81 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`status dropdown ${role}: ge
   assert.equal(await page.evaluate(()=>{const r=__root.querySelector('.conversation-menu').getBoundingClientRect();return r.left>=8&&r.right<=innerWidth-8&&r.top>=8&&r.bottom<=innerHeight-8;}),true);
  }finally{await browser.close();}
 });
+
+test('customer work stays active-only; footer lists share lazy 20-row history and reject late conversations',{timeout:45000},async()=>{
+ const browser=await chromium.launch({channel:'chromium',headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:1366,height:768}});
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<html><body style="margin:0;background:#f1f5f9"></body></html>'}));
+  await page.goto('https://in-dongduong.mysapogo.com/admin/apps/socials-channel/facebook/all?conversationId=n0');
+  await page.evaluate(()=>{
+   const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return globalThis.__root=attach.call(this,o);};
+   globalThis.__messages=[];globalThis.__docs={};globalThis.__flow=null;globalThis.__defer=false;globalThis.__lastContext='';
+   const current=()=>new URL(location.href).searchParams.get('conversationId');
+   const key=()=>location.hostname+':'+current();
+   const active=t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status);
+   const copy=x=>structuredClone(x);
+   globalThis.__seed=(id,count,history=0)=>{__docs[id]=[
+    ...Array.from({length:count},(_,i)=>({id:id+'-'+i,name:('Tên task rất dài '+id+' '+i+' ').repeat(20).slice(0,300),status:['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'][i%3],createdByUid:'lists-user',createdAt:1000+i,linkClickCount:i%2,url:location.href})),
+    ...Array.from({length:history},(_,i)=>({id:id+'-done-'+i,name:id+' completed '+i,status:i%2?'NO_ORDER':'SAPO_ORDERED',sapoOrderCode:'SO-'+id+i,createdByUid:'lists-user',createdAt:900-i}))
+   ];};
+   for(const n of [0,1,3,10,45])__seed('n'+n,n);
+   __seed('A',3,25);__seed('B',1);__seed('C',1);
+   globalThis.chrome={storage:{local:{get:async()=>({settings:{autoClose:false}}),set:async()=>{}},onChanged:{addListener:()=>{}}},runtime:{sendMessage:async m=>{
+    __messages.push(copy(m));const rows=__docs[current()]||[];
+    if(m.type==='HISTORY'){
+     const done=rows.filter(t=>!active(t)).sort((a,b)=>b.createdAt-a.createdAt),start=m.cursor?done.findIndex(t=>t.id===m.cursor.id)+1:0;
+     const items=done.slice(start,start+20),last=items.at(-1),answer={ok:true,rows:copy(items),next:start+20<done.length?{ms:last.createdAt,id:last.id}:null};
+     if(__defer)return new Promise(resolve=>{globalThis.__releaseHistory=()=>resolve(answer);});
+     return answer;
+    }
+    if(m.type==='START_CURRENT_ORDER'){const t=rows.find(t=>t.id===m.id);if(m.key!==key()||t?.status!==m.expectedStatus)return {ok:false,error:'Wrong target'};__flow={mode:'order',id:t.id,key:m.key,expectedStatus:t.status,expiresAt:Date.now()+300000};return {ok:true,opened:true};}
+    if(m.type==='FINISH_ORDER'){const t=rows.find(t=>t.id===m.id);if(__flow?.id!==m.id||m.key!==key()||!m.code)return {ok:false,error:'Wrong claim'};t.status='SAPO_ORDERED';t.sapoOrderCode=m.code;__flow=null;return {ok:true,changed:true};}
+    if(m.type==='SET_STATUS'){const t=rows.find(t=>t.id===m.id);if(m.key!==key()||t?.status!==m.expectedStatus)return {ok:false,error:'Wrong status target'};t.status=m.status;return {ok:true,changed:true};}
+    if(m.type==='CONTEXT')__lastContext=current();
+    return {ok:true,user:{uid:'lists-user',name:'Designer',role:'DESIGNER'},conversation:{conversationKey:key()},tabId:1,rows:copy(rows.filter(active)),flow:copy(__flow),count:rows.filter(active).length};
+   }}};
+  });
+  await page.addScriptTag({path:resolve('extension-dist/content.js')});
+  await page.evaluate(()=>__root.getElementById('toggle').click());
+  const geometry=()=>page.evaluate(()=>{const r=__root.getElementById('panel').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};});
+  const footer=text=>page.evaluate(text=>Array.from(__root.querySelectorAll('.work-links button')).find(b=>b.textContent.trim()===text).click(),text);
+  const historyCalls=()=>page.evaluate(()=>__messages.filter(m=>m.type==='HISTORY'));
+  const go=async id=>{await page.evaluate(id=>history.pushState(null,'','?conversationId='+id),id);await page.waitForFunction(id=>__lastContext===id&&__root.querySelector('.quick-heading small')?.textContent===__docs[id].filter(t=>['DESIGNING','WAITING_DEPOSIT','WAITING_ORDER'].includes(t.status)).length+' task',id);};
+  await page.waitForFunction(()=>__root.querySelector('.quick-heading'));
+  const original=await geometry();assert.equal(original.width,320);assert.equal(original.height,520);
+  for(const count of [0,1,3,10,45]){
+   await go('n'+count);assert.equal(await page.evaluate(()=>__root.querySelectorAll('.conversation-task-row').length),count);
+   assert.equal(await page.evaluate(()=>__root.getElementById('work-side').hidden),true);assert.deepEqual(await geometry(),original);
+  }
+  assert.equal((await historyCalls()).length,0,'opening/switching conversations never fetches history');
+  await footer('Danh sách Task');await page.waitForFunction(()=>__root.querySelectorAll('#work-side .task').length===45);
+  assert.equal((await historyCalls()).length,1,'an empty history page must keep the active list intact');
+  await footer('Lịch sử');assert.equal((await historyCalls()).length,1,'both footer views share the empty cached page');
+  await go('A');assert.equal(await page.evaluate(()=>__root.getElementById('work-side').hidden),true);
+  await footer('Danh sách Task');await page.waitForFunction(()=>__root.querySelectorAll('#work-side .task').length===23);
+  assert.equal((await historyCalls()).length,2);assert.ok((await page.evaluate(()=>__root.getElementById('work-side').textContent)).includes('SO-A0'));
+  await footer('Lịch sử');assert.equal(await page.evaluate(()=>__root.querySelectorAll('#work-side .task').length),20);assert.equal((await historyCalls()).length,2);
+  await page.evaluate(()=>Array.from(__root.querySelectorAll('#work-side button')).find(b=>b.textContent==='Xem thêm 20 task').click());
+  await page.waitForFunction(()=>__root.querySelectorAll('#work-side .task').length===25);
+  assert.equal((await historyCalls()).length,3);assert.ok((await historyCalls())[2].cursor.id);
+  await footer('Danh sách Task');assert.equal(await page.evaluate(()=>__root.querySelectorAll('#work-side .task').length),28);
+  await page.evaluate(()=>{__root.querySelector('.conversation-state[data-task-id="A-0"]').click();__root.querySelector('.conversation-menu-item[data-state="SAPO_ORDERED"]').click();const input=__root.querySelector('.conversation-menu-order input');input.value='SO-EXACT-A0';input.dispatchEvent(new Event('input'));__root.querySelector('.conversation-menu-save').click();});
+  await page.waitForFunction(()=>!__root.querySelector('.conversation-task-row[data-task-id="A-0"]')&&__root.querySelector('#work-side [data-task-id="A-0"]')?.textContent.includes('SO-EXACT-A0'));
+  assert.equal((await historyCalls()).length,3,'a known completion patches cached history without refetching pages');
+  assert.deepEqual(await geometry(),original);
+  await footer('Danh sách Task');assert.equal(await page.evaluate(()=>__root.getElementById('work-side').hidden),true);
+  await page.evaluate(()=>{__root.querySelector('.conversation-state[data-task-id="A-1"]').click();__root.querySelector('.conversation-menu-item[data-state="WAITING_ORDER"]').click();});
+  await page.waitForFunction(()=>__docs.A.find(t=>t.id==='A-1').status==='WAITING_ORDER'&&__root.querySelector('.conversation-state[data-task-id="A-1"]').textContent.includes('Đợi lên đơn'));
+  assert.equal(await page.evaluate(()=>__root.getElementById('work-side').hidden),true,'status updates do not open the side pane');
+  assert.equal((await historyCalls()).length,3);await footer('Lịch sử');assert.equal((await historyCalls()).length,3,'active-stage changes preserve the shared cache');
+  await go('B');await footer('Danh sách Task');await page.waitForFunction(()=>__root.getElementById('work-side').textContent.includes('Đã kết thúc (0)'));
+  assert.equal(await page.evaluate(()=>__root.querySelectorAll('#work-side .task').length),1,'empty completed section cannot erase the active row');
+  await go('A');await page.evaluate(()=>{__defer=true;});await footer('Danh sách Task');await page.waitForFunction(()=>typeof __releaseHistory==='function');
+  const inFlight=(await historyCalls()).length;await footer('Lịch sử');assert.equal((await historyCalls()).length,inFlight,'switching views shares the pending request');
+  await page.evaluate(()=>{history.pushState(null,'','?conversationId=C');__releaseHistory();});
+  await page.waitForFunction(()=>__lastContext==='C'&&__root.getElementById('work-side').hidden);
+  assert.ok(!(await page.evaluate(()=>__root.textContent)).includes('SO-EXACT-A0'),'late A history never renders in C');
+  assert.equal((await historyCalls()).length,inFlight,'arriving in C does not fetch history');assert.deepEqual(await geometry(),original);
+ }finally{await browser.close();}
+});

@@ -388,7 +388,7 @@ async function handle(m,sender) {
     return {conversation:ctx.conversation,count:entry?entry.rows.length:null,expiresAt:entry?entry.time+TTL:null};
   }
   const user=await profile(m.type==='CREATE');
-  const info=user?{name:user.displayName,role:user.role}:null;
+  const info=user?{name:user.displayName,role:user.role,uid:user.uid}:null;
   if(!ctx.conversation || !user) return {user:info,conversation:ctx.conversation,tabId:ctx.tabId,rows:[]};
   await assertReady(user.uid);
   if(m.type==='CONTEXT') {
@@ -399,6 +399,7 @@ async function handle(m,sender) {
   if(m.type==='HISTORY') {
     const result=await history(ctx.conversation,m.cursor);
     if(auth.currentUser?.uid!==user.uid)throw new Error('Tài khoản đã thay đổi.');
+    if((await context(sender,trusted,ctx.tabId,false,m.key)).conversation?.conversationKey!==m.key)throw new Error('Đã chuyển khách. Mở lại lịch sử.');
     return result;
   }
   const name=String(m.name||'').trim();

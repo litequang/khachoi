@@ -24,6 +24,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
  function savePref(){if(data?.user)void chrome.storage.local.set({[prefKey()]:{scope,mode}}).catch(()=>{});}
  async function action(m){
   if(busy)return;busy=true;render();
+  const changedTask=conversationRows().find(t=>t.id===m.id),changedUid=data?.user?.uid;
   try{
    const tabId=getContext()?.tabId;
    let r;
@@ -34,7 +35,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
     r=await send({type:'FINISH_ORDER',id:m.id,key:m.key,code:m.code,tabId});
    }else r=await send({...m,tabId});
    if(r.empty)onError('Không còn công việc trong vòng xử lý này.');
-   if(r.changed||r.skipped||r.reset){menu.close();if(r.changed){await onChanged?.();await refreshOpenHistory();}await reload();}
+   if(r.changed||r.skipped||r.reset){menu.close();if(r.changed){await onChanged?.({task:changedTask,key:m.key,uid:changedUid,status:m.type==='FINISH_ORDER'||m.type==='QUICK_FINISH'?'SAPO_ORDERED':m.type==='REJECT_ORDER'?'NO_ORDER':m.status,code:m.code});await refreshOpenHistory();}await reload();}
    else if(r.opened||r.renewed)await reload();
   }catch(e){onError(e.message);await reload();}
   finally{busy=false;render();}
@@ -120,7 +121,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
    const list=node('div',undefined,'work-list');pane.append(list);
    if(!key){list.append(node('p','Chưa chọn hội thoại.','muted'));return;}
    const lists=splitConversationLists(ctx?.rows,ctx?.historyRows);
-   const options={getContext,onError,onChanged:async()=>{await onChanged?.();await refreshOpenHistory();await reload();}};
+   const options={getContext,onError,onChanged:async change=>{await onChanged?.(change);await refreshOpenHistory();await reload();}};
    if(view==='current'){
     list.append(node('h4','Đang xử lý ('+lists.current.length+')','conversation-list-heading'));
     renderConversation(list,lists.current,options);
@@ -153,7 +154,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
 }
 function renderConversation(el,rows,options){
  for(const t of rows){const row=document.createElement('div');row.className='task';row.dataset.taskId=t.id;const title=document.createElement('span');title.textContent=t.name;const status=document.createElement('small');status.textContent=statusLabel[t.status]||t.status;row.append(title,status);if(t.status==='SAPO_ORDERED'&&t.sapoOrderCode){const code=document.createElement('small');code.className='conversation-history-code';code.textContent='Mã Sapo: '+t.sapoOrderCode;row.append(code);}el.append(row);}
- if(!rows.length)el.textContent='Chưa có task.';
+ if(!rows.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='Chưa có task.';el.append(empty);}
  attachTaskActions(el,rows,options);
 }
 export function attachTaskActions(element,rows,{getContext,onError,onChanged}){
@@ -165,7 +166,7 @@ export function attachTaskActions(element,rows,{getContext,onError,onChanged}){
     const code=document.createElement('input');code.type='text';code.placeholder='Mã đơn Sapo';code.hidden=true;code.maxLength=100;
     const save=document.createElement('button');save.type='button';save.textContent='Lưu';save.hidden=true;
     select.onchange=()=>{code.hidden=select.value!=='SAPO_ORDERED';save.hidden=!select.value;};
-    save.onclick=async()=>{if(!select.value)return;if(select.value==='NO_ORDER'&&!window.confirm('Chuyển task này sang Đuổi khách?'))return;save.disabled=true;select.disabled=true;try{const ctx=getContext();if(!ctx?.conversation)throw Error('Hội thoại đã thay đổi.');const r=await send({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:select.value,code:code.value,key:ctx?.conversation?.conversationKey,tabId:ctx?.tabId});if(r.changed)await onChanged();}catch(e){onError(e.message);}finally{save.disabled=false;select.disabled=false;}};
+    save.onclick=async()=>{if(!select.value)return;if(select.value==='NO_ORDER'&&!window.confirm('Chuyển task này sang Đuổi khách?'))return;save.disabled=true;select.disabled=true;try{const ctx=getContext();if(!ctx?.conversation)throw Error('Hội thoại đã thay đổi.');const r=await send({type:'SET_STATUS',id:t.id,expectedStatus:t.status,status:select.value,code:code.value,key:ctx?.conversation?.conversationKey,tabId:ctx?.tabId});if(r.changed)await onChanged({task:t,key:ctx.conversation.conversationKey,uid:ctx.user?.uid,status:select.value,code:code.value});}catch(e){onError(e.message);}finally{save.disabled=false;select.disabled=false;}};
     row.append(select,code,save);
   }
 }
