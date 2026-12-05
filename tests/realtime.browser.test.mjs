@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {resolve,join} from 'node:path';
 import {build} from 'vite';
 import {chromium} from 'playwright';
+import {authSessionAlias} from '../extension/buildConfig.mjs';
 
 // Three disposable Chrome profiles and local Firebase only. Never load the user's
 // Chrome profile, production credentials or production task data.
@@ -34,7 +35,7 @@ test('one SALE and two DESIGNER MV3 sessions: shared new tasks, direct open and 
   assert.ok(content.includes('document.visibilityState'));
   await writeFile(join(ext,'content.js'),content.replaceAll('document.visibilityState','(document.documentElement.dataset.testVisibility||document.visibilityState)'));
   const source=resolve('extension/worker.js');
-  await build({configFile:false,root:resolve('extension'),envDir:false,publicDir:false,logLevel:'error',plugins:[{name:'local-firebase-only',transform(code,id){
+  await build({configFile:false,root:resolve('extension'),envDir:false,publicDir:false,resolve:{alias:authSessionAlias},logLevel:'error',plugins:[{name:'local-firebase-only',transform(code,id){
    if(id.replaceAll('\\','/')!==source.replaceAll('\\','/'))return;
    return `import {connectAuthEmulator} from 'firebase/auth/web-extension';\nimport {connectFirestoreEmulator as connectLite} from 'firebase/firestore/lite';\nimport {getFirestore as fullDb,connectFirestoreEmulator as connectFull} from 'firebase/firestore';\n`+code.replace(/const app = initializeApp\(\{[\s\S]*?\}\);/,`const app=initializeApp({apiKey:'demo-key',projectId:'${project}',appId:'demo-app'});`).replace('const db = getFirestore(app);',"const db = getFirestore(app);connectAuthEmulator(auth,'http://127.0.0.1:9095',{disableWarnings:true});connectLite(db,'127.0.0.1',8085);connectFull(fullDb(app),'127.0.0.1',8085);");
   }}],build:{outDir:ext,emptyOutDir:false,target:'chrome120',lib:{entry:source,name:'KhachOiTestWorker',formats:['iife'],fileName:()=> 'worker.js'},rollupOptions:{output:{inlineDynamicImports:true}}}});

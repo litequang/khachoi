@@ -1,9 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { initializeAuth, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth/web-extension';
+import { initializeAuth, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut, updateCurrentUser } from 'firebase/auth/web-extension';
 import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp, query, where, orderBy, documentId, limit, startAfter, runTransaction, increment } from 'firebase/firestore/lite';
 import {installHandoffWorker} from './handoffWorker.js';
 import { parseConversation, taskMatches, isOpenTask, normalizedName, makeTask } from '../src/lib/conversation.mjs';
 import {ACTIVE_STATUSES,SALE_STATUSES,canDesign,nextDesign,nextOrder,designOpenPatch,statusPatch,designTime,createdTime,waitingTime} from '../src/lib/workQueue.mjs';
+import {installWebSessionLogin} from './webSessionLogin.mjs';
+import {validateWebSession} from './webSessionAdapter.mjs';
 
 const app = initializeApp({
   apiKey:import.meta.env.VITE_FIREBASE_API_KEY, authDomain:import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -16,6 +18,7 @@ const allowed = c => c && supported(c.tenant) ? c : null;
 const TTL=60000, PAGE=20;
 let profileCache=null, readyCache=null, generation=0, sessionGeneration=0;
 let queueFlight=null;
+let authChanging=false;
 const queueKey=(uid,role)=>'quickTask:queue:'+uid+':'+role;
 const flowKey=(uid,tab)=>'quickTask:flow:'+uid+':'+tab;
 const flowLocks=new Set();
@@ -23,12 +26,12 @@ const inflight=new Map();
 const reset=()=>{profileCache=null;readyCache=null;generation++;sessionGeneration++;inflight.clear();queueFlight=null;};
 const keyFor=(uid,key)=>'quickTask:'+uid+':'+key;
 let cacheQueue=Promise.resolve();
-async function clearSession() {
+async function clearSession(notify=true) {
   reset();
   await cacheQueue.catch(()=>{});
   const all=await chrome.storage.session.get(null);
   await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith('quickTask:')));
-  await chrome.storage.local.set({authRevision:Date.now()});
+  if(notify)await chrome.storage.local.set({authRevision:Date.now()});
 }
 async function profile(force=false) {
   await auth.authStateReady();
@@ -284,6 +287,11 @@ async function releaseOrder(user,id,token){
 async function handle(m,sender) {
   const trusted=sender.url===chrome.runtime.getURL('popup.html') || sender.url?.startsWith(chrome.runtime.getURL('popup.html')+'?');
   if(sender.id!==chrome.runtime.id) throw new Error('Nguồn không hợp lệ.');
+  if(m.type==='LOGIN_WEB'){
+    if(!trusted)throw Error('Chỉ kết nối từ cửa sổ tiện ích.');
+    if(authChanging)throw Error('Đang thay đổi tài khoản.');
+    return webSessionLogin.begin();
+  }
   if(m.type==='HANDOFF_DIAGNOSTICS'){
     if(!trusted)throw Error('Chỉ kiểm tra kết nối từ cửa sổ tiện ích.');
     await auth.authStateReady();
@@ -291,6 +299,10 @@ async function handle(m,sender) {
   }
   if(m.type==='LOGIN' || m.type==='LOGOUT') {
     if(!trusted) throw new Error('Chỉ đăng nhập từ cửa sổ tiện ích.');
+    if(authChanging)throw Error('Đang thay đổi tài khoản.');
+    authChanging=true;
+    try{
+    await webSessionLogin?.cancel();
     await auth.authStateReady();
     if(m.type==='LOGOUT') {await signOut(auth);await clearSession();return {};}
     const username=String(m.username||'').trim().toLowerCase();
@@ -304,6 +316,7 @@ async function handle(m,sender) {
     } catch(error) {
       await signOut(auth);await clearSession();throw error;
     }
+    }finally{authChanging=false;}
   }
   if(m.type==='OPEN_LOGIN') {
     if(!trusted) await context(sender,false,undefined,true);
@@ -426,4 +439,12 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{
 
 chrome.tabs.onRemoved?.addListener(async tabId=>{try{const all=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith('quickTask:flow:')&&k.endsWith(':'+tabId)));}catch{}});
 
+const webSessionLogin=chrome.runtime.onMessageExternal?installWebSessionLogin({chrome,auth,projectId:app.options.projectId,validate:session=>validateWebSession(app,session),commit:async(result,expectedUid)=>{
+ if(authChanging||(auth.currentUser?.uid||null)!==expectedUid)throw Error('Tài khoản đã thay đổi. Kết nối lại từ extension.');
+ authChanging=true;
+ try{await clearSession(false);await updateCurrentUser(auth,result.user);profileCache={uid:result.profile.uid,time:Date.now(),user:result.profile};await chrome.storage.local.set({authRevision:Date.now()});}finally{authChanging=false;}
+}}):null;
+chrome.runtime.onMessageExternal?.addListener((message,sender,respond)=>{
+ webSessionLogin.receive(message,sender).then(result=>respond({ok:true,...result})).catch(error=>respond({ok:false,error:error.code?.startsWith('auth/')?'Phiên web đã hết hạn hoặc không hợp lệ. Đăng nhập lại web Khách Ơi.':error.code?'Không xác minh được quyền tài khoản. Thử lại sau.':error.message}));return true;
+});
 const handoffWorker=chrome.runtime.onConnect?installHandoffWorker({app,auth,profile,supportedPage,allowed,parseConversation}):null;

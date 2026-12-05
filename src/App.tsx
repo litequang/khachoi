@@ -11,6 +11,7 @@ import { AdminUsers } from './pages/AdminUsers';
 import { AdminBackup } from './pages/AdminBackup';
 import { Analytics } from './pages/Analytics';
 import { Layout } from './components/Layout';
+import { ExtensionLogin } from './pages/ExtensionLogin';
 
 const ProtectedRoute = ({ allowedRoles }: { allowedRoles?: string[] }) => {
   const { user, loading } = useAuth();
@@ -35,6 +36,7 @@ const ProtectedRoute = ({ allowedRoles }: { allowedRoles?: string[] }) => {
 };
 
 export default function App() {
+  if (window.location.pathname === '/extension-login') return <ExtensionLogin />;
   return (
     <AuthProvider>
       <Router>

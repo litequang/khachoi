@@ -209,6 +209,7 @@ test('all active app roles can log in and create extension tasks; disabled profi
 test('untrusted senders cannot log in or use another tenant', async () => {
   const f = fixture();
   assert.equal((await f.send({ type: 'LOGIN', username: 'sale', password: 'pass' })).ok, false);
+  assert.equal((await f.send({ type: 'LOGIN_WEB' })).ok, false);
   assert.equal((await f.send({ type: 'CONTEXT' }, { id: 'other', url })).ok, false);
   f.state.tabUrl = url.replace('tui-giay-banh-mi-ha-noi.mysapo.net', 'other.mysapo.net');
   assert.equal((await f.send({ type: 'CONTEXT' })).ok, false);
