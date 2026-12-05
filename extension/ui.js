@@ -1,6 +1,7 @@
 export const defaults={floating:true,count:true,autoClose:true,position:null,handoffAnimation:true};
 export const statusLabel={DESIGNING:'Đang thiết kế',WAITING_DEPOSIT:'Chờ cọc',WAITING_ORDER:'Đợi lên đơn',SAPO_ORDERED:'Đã lên đơn',NO_ORDER:'Không đặt hàng'};
 const iconShapes={
+ sparkle:'<path d="M12 2 14.7 9.3 22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7L12 2Z"/>',wallet:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M21 10h-5a2 2 0 0 0 0 4h5M17 12h.01"/>',cart:'<path d="M2 3h3l3 12h11l3-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',check:'<path d="m5 12 4 4L19 6"/>',reject:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 12-1m2-7 6 6m0-6-6 6"/>',chevron:'<path d="m6 9 6 6 6-6"/>',
  brand:'<path d="M21 11a8 8 0 0 1-8 8H6l-4 3V11a9 9 0 0 1 18-4"/><path d="M7 12c2 3 5 3 7 0M8 8h.01M14 8h.01M20 1v4M18 3h4"/>',
  list:'<path d="m3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2M10 6h11M10 12h11M10 18h11"/>',
  history:'<path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2"/>',
@@ -181,4 +182,16 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .handoff-notice{z-index:20;max-height:calc(100vh - 16px);overflow:auto}.handoff-notice .handoff-copy{min-width:0}
 
 .handoff-badge.design{background:#2563eb}.handoff-item.design{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}.handoff-design-next{background:#2563eb;color:#fff;font-weight:650;padding:8px;border-radius:8px}.handoff-animate .handoff-item.design .handoff-pict{animation:handoff-wave .8s ease-in-out 4}
+
+.conversation-current{gap:3px;padding:6px}
+.conversation-task-list{max-height:120px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-width:0}
+.conversation-task-row{display:flex;align-items:center;gap:5px;min-height:32px;border-bottom:1px solid #e7edf4;min-width:0}
+.conversation-task-row:last-child{border-bottom:0}.conversation-task-icon{flex:none;width:18px;display:grid;place-items:center}.conversation-task-icon .ui-icon{width:15px;height:15px}
+.conversation-task-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:600;color:#1e293b}
+.conversation-state{display:flex;align-items:center;justify-content:space-between;gap:2px;width:106px;flex:none;border-radius:7px;font-size:10px!important;padding:4px 5px!important;min-height:26px!important;line-height:15px!important}.conversation-state span{white-space:nowrap}.conversation-state .ui-icon{width:12px;height:12px}
+.state-new{color:#2563eb;background:#eff6ff}.state-designing{color:#7e22ce;background:#f3e8ff}.state-deposit{color:#a16207;background:#fef3c7}.state-order{color:#15803d;background:#dcfce7}.state-done{color:#047857;background:#d1fae5}.state-reject{color:#b91c1c;background:#fee2e2}.conversation-task-icon{background:transparent}
+.conversation-menu{position:fixed;z-index:40;display:grid;gap:3px;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:7px;border:1px solid #dbe3ef;border-radius:12px;background:#fff;color:#1e293b;box-shadow:0 8px 24px #0f172a35;font:12px/1.35 system-ui,sans-serif}
+.conversation-menu-title{font-size:11px;font-weight:650;padding:4px 5px 7px;border-bottom:1px solid #e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-menu-item{display:flex;align-items:center;gap:7px;min-height:29px;text-align:left;font-size:12px;padding:5px 7px;background:transparent}.conversation-menu-item span{flex:1}.conversation-menu-item[aria-current=true]{background:#f1f5f9;opacity:1}.conversation-menu-item:disabled:not([aria-current=true]){opacity:.42;cursor:default}.conversation-menu-item:not(:disabled):hover{background:#f1f5f9}
+.conversation-menu-order{display:grid;gap:5px;border-top:1px solid #e2e8f0;padding-top:5px}.conversation-menu-order input[type=text]{margin:0;padding:7px;font-size:12px}.conversation-menu-save{background:#15803d;color:#fff;padding:7px;font-size:12px}
 `;

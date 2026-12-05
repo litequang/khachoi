@@ -37,7 +37,7 @@ function place(reposition=false) {
   Object.assign(side.style,{position:'fixed',left:sx+'px',top:Math.max(8,y)+'px',width:(sx===x?width:sw)+'px',height:height+'px'});
 }
 let toastTimer;function message(value,error=false){clearTimeout(toastTimer);$('msg').textContent=value;$('msg').className='work-toast '+(error?'error':'notice');$('msg').hidden=!value;if(value)toastTimer=setTimeout(()=>{$('msg').hidden=true;},4500);}
-function closePanel(){$('panel').hidden=true;panelPosition=null;$('toggle').setAttribute('aria-expanded','false');}
+function closePanel(){workspace.closeMenu();$('panel').hidden=true;panelPosition=null;$('toggle').setAttribute('aria-expanded','false');}
 function clear() {$('panel').classList.add('no-create');$('who').textContent='';badgeExpiry=0;historyRows=[];historyCursor=null;historyLoaded=false;$('history').hidden=true;current=null;duplicateName='';$('name').value='';closePanel();$('count').hidden=true;$('rows').replaceChildren();$('form').hidden=true;$('login').hidden=true;$('actions').hidden=true;message('');}
 function apply(data) {
   current=data;renderIdentity($('who'),data.user);
@@ -81,7 +81,7 @@ chrome.storage.local.get('settings').then(r=>{settings={...defaults,...r.setting
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='local'&&changes.workRevision&&!$('panel').hidden){void workspace.reload();}if(area==='local'&&changes.authRevision){notice.update(null,false);workspace.setHandoff(null);handoffs.refresh();epoch++;clear();workspace.clear();if(key&&settings.floating)void badge();}if(area==='local'&&changes.settings){settings={...defaults,...changes.settings.newValue};check();place();handoffs.refresh();$('count').hidden=true;if(key&&settings.floating)void badge();}});
 setInterval(check,350);window.addEventListener('popstate',check);window.addEventListener('resize',()=>place(true));
 window.addEventListener('focus',()=>{check();handoffs.refresh();if(!settings.floating||!chatPage(location.href))return;if($('panel').hidden){if(key)void badge();}else{void load();void workspace.reload();}});
-$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if(!$('panel').hidden){place();historyRows=[];historyCursor=null;historyLoaded=false;void load();void workspace.reload();if(key)$('name').focus();}};
+$('toggle').onclick=()=>{if(skipClick){skipClick=false;return;}check();if(!chatPage(location.href))return;$('panel').hidden=!$('panel').hidden;$('toggle').setAttribute('aria-expanded',String(!$('panel').hidden));if($('panel').hidden)workspace.closeMenu();if(!$('panel').hidden){place();historyRows=[];historyCursor=null;historyLoaded=false;void load();void workspace.reload();if(key)$('name').focus();}};
 $('close').onclick=closePanel;
 $('login').onclick=()=>send({type:'OPEN_LOGIN'}).catch(e=>message(e.message,true));
 $('refresh').onclick=()=>{historyRows=[];historyCursor=null;historyLoaded=false;void load(true);void workspace.reload(true);};
