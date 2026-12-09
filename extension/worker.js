@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, signInWithEmailAndPassword, signOut, updateCurrentUser } from 'firebase/auth/web-extension';
 import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp, query, where, orderBy, documentId, limit, startAfter, runTransaction, increment } from 'firebase/firestore/lite';
+import {createInOiBridge} from './inOiBridge.mjs';
 import {installHandoffWorker} from './handoffWorker.js';
 import { parseConversation, taskMatches, isOpenTask, normalizedName, makeTask } from '../src/lib/conversation.mjs';
 import {ACTIVE_STATUSES,SALE_STATUSES,canDesign,nextDesign,nextOrder,designOpenPatch,statusPatch,designTime,createdTime,waitingTime} from '../src/lib/workQueue.mjs';
@@ -13,6 +14,7 @@ const app = initializeApp({
 });
 const auth = initializeAuth(app,{persistence:indexedDBLocalPersistence});
 const db = getFirestore(app);
+const inOiBridge=createInOiBridge({storage:chrome.storage.local,send:(id,msg)=>chrome.runtime.sendMessage(id,msg),activeUid:()=>auth.currentUser?.uid});
 const supported = host => /^[a-z0-9-]+\.(mysapo\.net|mysapogo\.com)$/.test(host);
 const allowed = c => c && supported(c.tenant) ? c : null;
 const TTL=60000, PAGE=20;
@@ -86,13 +88,14 @@ async function activeTasks(uid,c,force=false) {
   }).finally(()=>{if(inflight.get(id)===promise)inflight.delete(id);});
   inflight.set(id,promise);return promise;
 }
-async function history(c,cursor) {
+async function history(c,cursor,uid) {
   const clauses=[where('conversationKey','==',c.conversationKey),where('status','in',['SAPO_ORDERED','NO_ORDER']),orderBy('conversationSortMs','desc'),orderBy(documentId(),'desc')];
   if(cursor) {
     if(!Number.isFinite(cursor.ms)||typeof cursor.id!=='string'||!cursor.id||cursor.id.includes('/'))throw new Error('Trang lịch sử không hợp lệ.');
     clauses.push(startAfter(cursor.ms,cursor.id));
   }
   const snap=await getDocs(query(collection(db,'tasks'),...clauses,limit(PAGE)));
+  if(auth.currentUser?.uid===uid)try{await inOiBridge.observe(uid,snap.docs.filter(d=>taskMatches({...d.data(),id:d.id},c)));}catch(e){console.warn('In Oi bridge:',e.message);}
   const last=snap.docs.at(-1);
   return {rows:compact(snap.docs.map(d=>({...d.data(),id:d.id})),c),next:snap.size===PAGE?{ms:last.data().conversationSortMs,id:last.id}:null};
 }
@@ -410,7 +413,7 @@ async function handle(m,sender) {
   }
   if(m.key!==ctx.conversation.conversationKey) throw new Error('Đã chuyển khách. Mở lại form để tiếp tục.');
   if(m.type==='HISTORY') {
-    const result=await history(ctx.conversation,m.cursor);
+    const result=await history(ctx.conversation,m.cursor,user.uid);
     if(auth.currentUser?.uid!==user.uid)throw new Error('Tài khoản đã thay đổi.');
     if((await context(sender,trusted,ctx.tabId,false,m.key)).conversation?.conversationKey!==m.key)throw new Error('Đã chuyển khách. Mở lại lịch sử.');
     return result;
