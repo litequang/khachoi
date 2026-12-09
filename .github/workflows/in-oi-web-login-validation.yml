@@ -1,0 +1,26 @@
+name: Validate In Oi web login
+on:
+  push:
+    branches: [feature/in-oi-web-login]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:extension
+      - run: npm run lint
+      - run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ci-test-only
+          VITE_FIREBASE_PROJECT_ID: demo-khachoi
+          VITE_FIREBASE_AUTH_DOMAIN: demo-khachoi.firebaseapp.com
+          VITE_FIREBASE_APP_ID: "1:000000000000:web:ci-test"
