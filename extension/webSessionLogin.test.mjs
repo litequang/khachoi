@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {installWebSessionLogin} from './webSessionLogin.mjs';
-import {WEB_SESSION_TYPE,KHACHOI_EXTENSION_ID} from '../src/lib/extensionSessionConfig.mjs';
+import {WEB_SESSION_TYPE,KHACHOI_EXTENSION_ID,INOI_EXTENSION_ID,extensionSessionName} from '../src/lib/extensionSessionConfig.mjs';
 
 function fixture(shared={}){
  const state={time:1000,storage:{},uid:null,validated:0,committed:0,opened:[],...shared};
@@ -55,4 +55,10 @@ test('web connection selects the existing first-party Hosting origin without req
  const storage={},opened=[];
  const api=installWebSessionLogin({chrome:{runtime:{id:KHACHOI_EXTENSION_ID},storage:{session:{get:async key=>({[key]:storage[key]}),set:async value=>Object.assign(storage,value)}},tabs:{query:async()=>[{url:'https://khachoi.firebaseapp.com/',active:true},{url:'https://khachoi.web.app/',active:false,lastAccessed:9999},{url:'https://evil.test/',active:true}],create:async options=>{opened.push(options.url);return {id:1};}}},auth:{currentUser:null,authStateReady:async()=>{}},projectId:'khachoi'});
  await api.begin();assert.ok(opened[0].startsWith('https://khachoi.firebaseapp.com/extension-login#'));
+});
+
+test('web login accepts exactly the two approved extension identities',()=>{
+ assert.equal(extensionSessionName(KHACHOI_EXTENSION_ID),'Khách Ơi');
+ assert.equal(extensionSessionName(INOI_EXTENSION_ID),'In Ơi');
+ for(const value of [null,undefined,'',INOI_EXTENSION_ID+'x',INOI_EXTENSION_ID.toUpperCase(),'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])assert.equal(extensionSessionName(value),null);
 });
