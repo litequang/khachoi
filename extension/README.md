@@ -1,5 +1,7 @@
 # Khách Ơi Quick Task – Chrome / Edge (MV3)
 
+**Bắt đầu cho AI/Codex:** [bàn giao hiện tại](../docs/HANDOVER.md) · [file map](../docs/FILE_MAP.md) · [release checklist](../docs/RELEASE_CHECKLIST.md) · [hướng dẫn cài đặt nhân viên](../docs/INSTALL_EXTENSION.md). Các phần cũ bên dưới là lịch sử, không dùng bản cũ để ghi đè hành vi mới.
+
 ## Bản 1.6.2 – dùng tài khoản đang đăng nhập trên web Khách Ơi
 - Trong popup khi chưa đăng nhập, bấm **Dùng tài khoản trên web Khách Ơi**. Tiện ích mở trang kết nối cùng nguồn web đang mở (`khachoi.web.app` hoặc `khachoi.firebaseapp.com`); kiểm tra tài khoản rồi bấm **Dùng tài khoản này**. Nếu chưa có phiên web, đăng nhập web ở tab khác rồi quay lại. Không nhập lại mật khẩu trong extension. Đăng nhập bằng mật khẩu cũ vẫn dùng được.
 - Đây là kết nối phiên một lần và Firebase tự giữ/gia hạn phiên extension. Đăng xuất web không tự đăng xuất extension; đổi tài khoản web không âm thầm đổi tài khoản đang xử lý task. Muốn kết nối tài khoản khác: đăng xuất extension rồi bấm kết nối lại.

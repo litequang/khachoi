@@ -1,6 +1,6 @@
 # HƯỚNG DẪN DEPLOY MỚI (FIREBASE SPARK PLAN)
 
-Ứng dụng này đã được tối ưu hoàn toàn để chạy 100% trên Client (Client-side/Serverless) bằng Firebase Client SDK, không cần Backend, không cần Cloud Run và **hoàn toàn miễn phí trên gói Spark Plan**.
+Ứng dụng chạy client-side bằng Firebase Client SDK, không cần backend riêng hoặc Cloud Run. Thiết kế cho Spark Plan; mức miễn phí phụ thuộc quota sử dụng.
 
 ### Bước 1: Cấu hình Firebase Console
 * Tạo một dự án Firebase mới (hoặc dùng dự án hiện có).
@@ -14,7 +14,7 @@ Vì hệ thống bảo mật không cho phép user tự đăng ký, bạn cần 
 1. Vào Firebase Console → Authentication → Users.
 2. Bấm **Add user** và nhập:
    - Email: `admin@task.local`
-   - Password: `admin@123456`
+   - Password: đặt mật khẩu mạnh riêng (không dùng mật khẩu mẫu hoặc commit vào repo)
 3. Sao chép **User UID** của tài khoản vừa tạo.
 4. Chuyển sang phần Firestore Database.
 5. Tạo collection `users`, tạo một document mới với ID chính là **User UID** vừa copy, sau đó thêm các field sau:
@@ -47,3 +47,11 @@ firebase deploy --only firestore:indexes
 
 ## Khách Ơi Quick Task (Chrome / Edge)
 Xem [hướng dẫn build, cài và kiểm thử extension](extension/README.md).
+
+## Bàn giao và phát triển tiếp
+
+- [AGENTS.md — quy tắc cho Codex/AI](AGENTS.md)
+- [Bàn giao V1.6.2 — trạng thái, nghiệp vụ, kiến trúc và việc còn lại](docs/HANDOVER.md)
+- [Bản đồ file](docs/FILE_MAP.md)
+- [Checklist kiểm thử, build, triển khai](docs/RELEASE_CHECKLIST.md)
+- [Hướng dẫn cài đặt cho nhân viên](docs/INSTALL_EXTENSION.md) · [Ảnh minh họa SVG](docs/install-v1.6.2.svg)
