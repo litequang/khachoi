@@ -2,7 +2,7 @@
 export function createInOiBridge({storage,send,activeUid}){
  let tail=Promise.resolve();
  const serial=fn=>{const p=tail.then(fn);tail=p.catch(()=>{});return p;};
- const key=uid=>'inoi.bridge.outbox.v1.'+uid;
+ const key=(uid,target)=>'inoi.bridge.outbox.v2.'+uid+'.'+target;
  const validId=id=>typeof id==='string'&&/^[a-p]{32}$/.test(id);
  async function config(uid){
   const k='inoi.bridge.pair.v1.'+uid;
@@ -11,12 +11,12 @@ export function createInOiBridge({storage,send,activeUid}){
  }
  async function flushInternal(uid,c){
   if(activeUid()!==uid)return;
-  const k=key(uid),rows=(await storage.get(k))[k]||[];
+  const k=key(uid,c.extensionId),rows=(await storage.get(k))[k]||[];
   while(rows.length&&activeUid()===uid){
    const current=await config(uid);if(current?.extensionId!==c.extensionId)return;
    const msg=rows[0];let ack;
    try{ack=await send(c.extensionId,msg);}catch{return;}
-   if(ack?.ok!==true||ack.data?.taskId!==msg.task.id||!['stored','duplicate','older'].includes(ack.data?.status))return;
+   if(ack?.ok!==true||ack.data?.taskId!==msg.task.id||ack.data?.sourceUpdatedAt?.seconds!==msg.task.updatedAt.seconds||ack.data?.sourceUpdatedAt?.nanoseconds!==msg.task.updatedAt.nanoseconds||!['stored','duplicate','older'].includes(ack.data?.status))return;
    rows.shift();await storage.set({[k]:rows});
   }
  }
@@ -24,7 +24,7 @@ export function createInOiBridge({storage,send,activeUid}){
   observe(uid,docs){return serial(async()=>{
    if(activeUid()!==uid)return;
    const c=await config(uid);if(!c)return;
-   const k=key(uid),rows=(await storage.get(k))[k]||[];
+   const k=key(uid,c.extensionId),rows=(await storage.get(k))[k]||[];
    for(const d of docs){
     const t=d.data(),v=t.updatedAt;
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(d.id)||!Number.isSafeInteger(v?.seconds)||!Number.isInteger(v?.nanoseconds))continue;
