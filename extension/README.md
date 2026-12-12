@@ -254,3 +254,8 @@ Replace shared quick actions with task rows (icon/name/status) and a viewport-cl
 
 ## 1.6.1 — Active conversation and history separation
 Compact customer list shows only DESIGNING, WAITING_DEPOSIT and WAITING_ORDER. Both footer views lazily load the same 20-row terminal history pages; Danh sách Task includes active and completed sections, Lịch sử only completed. Sapo code displayed from existing documents. Reuse loaded pages until mutation, explicit refresh or conversation/account change; ignore stale responses. No new listener, rules or index.
+
+## 1.6.3 preview — 12/12/2026
+- Chọn Task / Đợi cọc / Đợi lên đơn đổi nút xử lý phù hợp; giữ khung hiện hành.
+- Đợi cọc: kiểm tra từng task theo scope, dấu local theo UID và lần chờ, hết lượt thì reset thủ công; xác nhận đã cọc chuyển WAITING_ORDER. Không sửa Rules/Hosting/Index.
+- Build với .env.local thực tế và npm run build:extension, không dùng config demo để cài production.

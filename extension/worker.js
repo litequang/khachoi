@@ -4,6 +4,7 @@ import { getFirestore, collection, getDocs, getDoc, doc, addDoc, serverTimestamp
 import {installHandoffWorker} from './handoffWorker.js';
 import { parseConversation, taskMatches, isOpenTask, normalizedName, makeTask } from '../src/lib/conversation.mjs';
 import {ACTIVE_STATUSES,SALE_STATUSES,canDesign,nextDesign,nextOrder,designOpenPatch,statusPatch,designTime,createdTime,waitingTime} from '../src/lib/workQueue.mjs';
+import {depositState,depositProgress,markDeposit,resetDeposit,depositMatches} from './depositQueue.mjs';
 import {installWebSessionLogin} from './webSessionLogin.mjs';
 import {validateWebSession} from './webSessionAdapter.mjs';
 
@@ -21,7 +22,7 @@ let queueFlight=null;
 let authChanging=false;
 const queueKey=(uid,role)=>'quickTask:queue:'+uid+':'+role;
 const flowKey=(uid,tab)=>'quickTask:flow:'+uid+':'+tab;
-const flowLocks=new Set();
+const flowLocks=new Set(),depositLocks=new Set();
 const inflight=new Map();
 const reset=()=>{profileCache=null;readyCache=null;generation++;sessionGeneration++;inflight.clear();queueFlight=null;};
 const keyFor=(uid,key)=>'quickTask:'+uid+':'+key;
@@ -187,8 +188,70 @@ async function context(sender, trusted, targetId, allowList=false, requestedKey=
   }
   return {tabId:tab?.id,url:tab?.url||'',conversation:allowed(parseConversation(tab?.url))};
 }
+// Review marks are per account/browser, never a Firestore write.
+const depositKey=uid=>'depositReview.v1:'+uid;
+async function readDeposit(uid){return depositState((await chrome.storage.local.get(depositKey(uid)))[depositKey(uid)]);}
+async function saveDeposit(uid,epoch,state){
+ if(auth.currentUser?.uid!==uid||epoch!==sessionGeneration)throw Error('Phiên đã thay đổi.');
+ await chrome.storage.local.set({[depositKey(uid)]:state});
+}
+async function depositFlow(m,ctx,user,sender,trusted){
+ const uid=user.uid,epoch=sessionGeneration,flow=await getFlow(uid,ctx.tabId);
+ if(flow?.mode==='order'&&flow.id)throw Error('Hoàn tất hoặc bỏ qua đơn đang giữ chỗ trước.');
+ const active=flow?.mode==='deposit'&&flow.id?flow:null;
+ const all=active?active.all:m.scope==='all';
+ let checks=await readDeposit(uid);
+ const guard=()=>{if(auth.currentUser?.uid!==uid||epoch!==sessionGeneration)throw Error('Phiên đã thay đổi.');};
+ guard();
+ if(m.type==='RESET_DEPOSIT'){
+  if(active)throw Error('Hoàn tất hoặc bỏ lượt kiểm tra hiện tại trước.');
+  await saveDeposit(uid,epoch,resetDeposit(checks,all));return {reset:true};
+ }
+ if(m.type==='CANCEL_DEPOSIT'){
+  if(!active||m.id!==active.id)throw Error('Không có lượt kiểm tra đang mở.');
+  await putFlow(uid,ctx.tabId,{mode:'deposit',id:null,all,resume:false});return {skipped:true};
+ }
+ async function openNext(existing=null){
+  const next=existing||depositProgress(await workRows(user),uid,all,checks).next;
+  if(!next)return {empty:true};
+  const target=(await getDoc(doc(db,'tasks',next.id))).data();guard();
+  const key=allowed(parseConversation(target?.url))?.conversationKey;
+  const pick=existing||{id:next.id,waitingAt:waitingTime(next),all,key};
+  if(!key||!depositMatches(target,pick,user,key)){
+   await invalidateWork(user,key?parseConversation(target.url):null);
+   throw Error('Task đợi cọc đã thay đổi. Hãy kiểm tra lại danh sách.');
+  }
+  await navigate(ctx,user,target,{mode:'deposit',id:pick.id,name:target.name,waitingAt:pick.waitingAt,all});return {opened:true};
+ }
+ if(m.type==='NEXT_DEPOSIT')return openNext(active);
+ if(m.type!=='CHECK_DEPOSIT'||!active||m.id!==active.id||m.key!==active.key||ctx.conversation?.conversationKey!==active.key||typeof m.received!=='boolean')throw Error('Hãy mở đúng hội thoại đang kiểm tra cọc.');
+ const ref=doc(db,'tasks',active.id);
+ let task,patch;
+ const validate=async t=>{
+  guard();const live=await context(sender,trusted,ctx.tabId,true);guard();
+  if(!depositMatches(t,active,user,live.conversation?.conversationKey)||!live.conversation||parseConversation(t?.url)?.conversationKey!==active.key)throw Error('Task hoặc hội thoại đã thay đổi.');
+ };
+ if(m.received){
+  await runTransaction(db,async tx=>{
+   task=(await tx.get(ref)).data();
+   const claim=(await tx.get(doc(db,'orderClaims',active.id))).data();
+   if(claim?.expiresAt>Date.now())throw Error('Task đang được giữ chỗ lên đơn.');
+   await validate(task);patch=statusPatch(task,'WAITING_ORDER','',user,serverTimestamp());tx.update(ref,patch);
+  });
+  await putFlow(uid,ctx.tabId,{mode:'deposit',id:null,all,resume:false});
+  await updateWork(user,active.id,{...task,...patch,saleWaitingAt:Date.now()},parseConversation(task.url));
+  return {changed:true};
+ }
+ task=(await getDoc(ref)).data();await validate(task);
+ checks=markDeposit(checks,{...task,id:active.id},uid,all,Date.now());
+ await saveDeposit(uid,epoch,checks);
+ await putFlow(uid,ctx.tabId,{mode:'deposit',id:null,all,resume:false});
+ return {checked:true,...await openNext()};
+}
+
 async function orderFlow(m,ctx,user,sender,trusted){
  const flow=await getFlow(user.uid,ctx.tabId);
+ if(flow?.mode==='deposit'&&flow.id)throw Error('Hoàn tất hoặc bỏ lượt kiểm tra cọc trước.');
  const current=flow?.mode==='order'?flow:null;
  const all=m.scope==='all';
  const sameScope=!!current&&current.all===all;
@@ -329,15 +392,19 @@ async function handle(m,sender) {
     const flow=uid&&await getFlow(uid,ctx.tabId);
     return {resume:!!(flow?.resume&&flow.key===ctx.conversation?.conversationKey),flow:flow?.key===ctx.conversation?.conversationKey?flow:null};
   }
-  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','START_CURRENT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
+  if(['WORK','OPEN_TASK','NEXT_TASK','SET_STATUS','NEXT_ORDER','START_CURRENT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER','NEXT_DEPOSIT','CHECK_DEPOSIT','CANCEL_DEPOSIT','RESET_DEPOSIT'].includes(m.type)){
     const ctx=await context(sender,trusted,m.tabId,true);
     const user=await profile(m.type!=='WORK');
     if(!user)return {user:null,rows:[]};
     if(m.type==='WORK'){
       const rows=await workRows(user,m.refresh===true);
-      return {user:{name:user.displayName,role:user.role,uid:user.uid},rows,flow:await getFlow(user.uid,ctx.tabId)};
+      return {user:{name:user.displayName,role:user.role,uid:user.uid},rows,flow:await getFlow(user.uid,ctx.tabId),depositChecks:await readDeposit(user.uid)};
     }
     const currentUid=user.uid;
+    if(['NEXT_DEPOSIT','CHECK_DEPOSIT','CANCEL_DEPOSIT','RESET_DEPOSIT'].includes(m.type)){
+      const lock=flowKey(user.uid,ctx.tabId);if(flowLocks.has(lock)||depositLocks.has(user.uid))throw Error('Đang kiểm tra cọc, vui lòng thử lại.');
+      flowLocks.add(lock);depositLocks.add(user.uid);try{return await depositFlow(m,ctx,user,sender,trusted);}finally{flowLocks.delete(lock);depositLocks.delete(user.uid);}
+    }
     if(['NEXT_ORDER','START_CURRENT_ORDER','FINISH_ORDER','REJECT_ORDER','SKIP_ORDER','RESET_ORDER','RENEW_ORDER'].includes(m.type)){
       const lock=flowKey(user.uid,ctx.tabId);if(flowLocks.has(lock))throw Error('Đang xử lý, vui lòng thử lại.');flowLocks.add(lock);
       try{return await orderFlow(m,ctx,user,sender,trusted);}finally{flowLocks.delete(lock);}
@@ -363,10 +430,10 @@ async function handle(m,sender) {
     }
     let candidate;
     if(m.type==='NEXT_TASK'){
-      if((await getFlow(user.uid,ctx.tabId))?.mode==='order'&&(await getFlow(user.uid,ctx.tabId))?.id)throw Error('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');
+      const flow=await getFlow(user.uid,ctx.tabId);if(flow?.id&&['order','deposit'].includes(flow.mode))throw Error('Hoàn tất hoặc bỏ lượt đang xử lý trước.');
       if(!canDesign(user.role))throw Error('Chỉ thiết kế hoặc admin được mở hàng đợi thiết kế.');
       const rows=await workRows(user);
-      candidate=nextDesign(rows,ctx.conversation?.conversationKey||null);
+      candidate=nextDesign(m.scope==='mine'?rows.filter(t=>t.createdByUid===user.uid):rows,ctx.conversation?.conversationKey||null);
       if(!candidate)return {empty:true};
     }else{
       if(!idValid(m.id))throw Error('Task không hợp lệ.');

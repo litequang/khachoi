@@ -198,4 +198,8 @@ button,input{font:inherit}button{cursor:pointer;border:0;border-radius:9px;paddi
 .conversation-menu-order{display:grid;gap:5px;border-top:1px solid #e2e8f0;padding-top:5px}.conversation-menu-order input[type=text]{margin:0;padding:7px;font-size:12px}.conversation-menu-save{background:#15803d;color:#fff;padding:7px;font-size:12px}
 
 .conversation-list-heading{font-size:11px;margin:8px 0 3px;color:#64748b}.conversation-history-code{flex-basis:100%;text-align:left!important;color:#047857!important;overflow-wrap:anywhere;white-space:normal}
+
+.action-deposit{background:#fffbeb;border:1px solid #fde68a}
+.action-deposit small{color:#92400e}.action-deposit button.primary{background:#b45309;color:white}
+.deposit-tools{display:flex;gap:4px;min-width:0}.deposit-tools button{padding:5px 4px;min-width:0;font-size:10px!important;white-space:nowrap}.deposit-tools .primary{flex:1}.deposit-paid{background:#15803d;color:#fff}
 `;

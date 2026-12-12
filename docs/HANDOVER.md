@@ -62,3 +62,6 @@ P2: sửa nhãn artifact workflow hiện vẫn là v1.6.1 dù manifest 1.6.2; d�
 Đọc AGENTS.md → FILE_MAP → source liên quan → RELEASE_CHECKLIST. Tạo nhánh mới từ main mới nhất. Trước sửa báo phạm vi và rủi ro; không trộn sửa UI, quota và auth một lần. Khi xong ghi test thực tế, commit, file thay đổi, vấn đề còn lại; merge/deploy chỉ sau duyệt. Mọi kết quả production cần tách với emulator và CI. Không lưu dữ liệu khách thật vào fixture.
 
 Xem [hướng dẫn cài đặt](INSTALL_EXTENSION.md), [lịch sử phiên bản chi tiết](../extension/README.md).
+
+## Preview 1.6.3 — hàng đợi kiểm tra cọc
+Nhánh riêng feat/extension-deposit-queue từ main 1.6.2. Tile chọn chế độ tương ứng; Đợi cọc mở đúng hội thoại, Chưa cọc ghi dấu kiểm tra local theo UID/đợt và đi tiếp, Đã cọc xác nhận chuyển WAITING_ORDER qua transaction hiện hành. Không thêm schema/rules/index/polling. Không thay đổi đăng nhập, ID, cấu hình Firebase. Cần chạy toàn bộ test:extension, lint, build và kiểm thử emulator trước phát hành; CI thiếu production config ở baseline. Chưa deploy.

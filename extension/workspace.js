@@ -1,5 +1,6 @@
 import {send,statusLabel,icon} from './ui.js';
 import {canDesign,designQueue,nextDesign,nextOrder,unopened,saleQueue,transitions} from '../src/lib/workQueue.mjs';
+import {depositProgress} from './depositQueue.mjs';
 import {mountConversationMenu} from './conversationMenu.js';
 import {allowedConversationAction} from './conversationStatus.mjs';
 import {handoffKey} from './handoffState.mjs';
@@ -22,6 +23,8 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
  const btn=(text,fn,cls='work-button')=>{const b=node('button',text,cls);b.type='button';b.disabled=busy;b.onclick=fn;return b;};
  const prefKey=()=> 'workPreferences:'+data?.user?.uid;
  function savePref(){if(data?.user)void chrome.storage.local.set({[prefKey()]:{scope,mode}}).catch(()=>{});}
+ function chooseMode(next){const active=data?.flow;if(active?.id&&['order','deposit'].includes(active.mode)&&next!==active.mode){onError('Hoàn tất hoặc bỏ lượt đang xử lý trước.');return false;}mode=next;savePref();return true;}
+ function groupMode(id){return id==='deposit'?'deposit':id==='order'?'order':canDesign(data?.user?.role)?'design':null;}
  async function action(m){
   if(busy)return;busy=true;render();
   const changedTask=conversationRows().find(t=>t.id===m.id),changedUid=data?.user?.uid;
@@ -34,8 +37,8 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
     await send({type:'START_CURRENT_ORDER',id:m.id,key:m.key,expectedStatus:m.expectedStatus,scope:m.scope,tabId});
     r=await send({type:'FINISH_ORDER',id:m.id,key:m.key,code:m.code,tabId});
    }else r=await send({...m,tabId});
-   if(r.empty)onError('Không còn công việc trong vòng xử lý này.');
-   if(r.changed||r.skipped||r.reset){menu.close();if(r.changed){await onChanged?.({task:changedTask,key:m.key,uid:changedUid,status:m.type==='FINISH_ORDER'||m.type==='QUICK_FINISH'?'SAPO_ORDERED':m.type==='REJECT_ORDER'?'NO_ORDER':m.status,code:m.code});await refreshOpenHistory();}await reload();}
+   if(r.empty&&!r.checked)onError('Không còn công việc trong vòng xử lý này.');
+   if(r.changed||r.skipped||r.reset||r.checked){menu.close();if(r.changed){await onChanged?.({task:changedTask,key:m.key,uid:changedUid,status:m.type==='FINISH_ORDER'||m.type==='QUICK_FINISH'?'SAPO_ORDERED':m.type==='REJECT_ORDER'?'NO_ORDER':m.status,code:m.code});await refreshOpenHistory();}await reload();}
    else if(r.opened||r.renewed)await reload();
   }catch(e){onError(e.message);await reload();}
   finally{busy=false;render();}
@@ -46,8 +49,8 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
    const previousAccount=account;
    if(!await reload(true)||data?.user?.role!=='DESIGNER'||(previousAccount&&account!==previousAccount))return;
    if(id==='design-next'){
-    if(data.flow?.mode==='order'&&data.flow.id){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}
-    mode='design';scope='all';view='';menu.close();render();await action({type:'NEXT_TASK'});return;
+    if(!chooseMode('design'))return;
+    scope='all';savePref();view='';menu.close();render();await action({type:'NEXT_TASK'});return;
    }
    scope='all';view='tasks';filter='new';menu.close();render();
    // Merely viewing the list does not clear new-design work. A real design click removes it for everyone.
@@ -56,10 +59,12 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   if(!['deposit','order'].includes(id))return;
   const snapshot=handoff?.items?.filter(t=>t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER'))||[];
   const previousAccount=account;
-  scope='mine';menu.close();view=id;
+  if(data?.flow?.mode==='deposit'&&data.flow.id&&data.flow.all){onError('Hoàn tất hoặc bỏ lượt kiểm tra hiện tại trước khi đổi phạm vi.');return;}
+  if(!chooseMode(id))return;
+  scope='mine';savePref();menu.close();view=id;
   const ok=await reload(true);if(!ok||!data?.user||(previousAccount&&account!==previousAccount))return;
   if(view!==id&&view!=='')return;
-  scope='mine';view=id;render();
+  scope='mine';view=id;if(!chooseMode(id))return;render();
   const keys=new Set((data.rows||[]).filter(t=>t.createdByUid===data.user.uid&&t.status===(id==='deposit'?'WAITING_DEPOSIT':'WAITING_ORDER')).map(handoffKey));
   onHandoffSeen(snapshot.filter(t=>keys.has(t.key)).map(t=>t.key));
  }
@@ -76,9 +81,10 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   const groups=[['tasks','Task',queue],['deposit','Đợi cọc',deposit],['order','Đợi lên đơn',order]];
   const header=node('div',undefined,'work-header');header.append(node('strong','Tổng công việc'),node('strong',String(selected.length),'work-total'),btn('↻',()=>reload(true)));el.append(header);
   const scopes=node('div',undefined,'work-filter');
-  for(const [k,l] of [['mine','Của tôi'],['all','Tất cả']])scopes.append(btn(l,()=>{scope=k;savePref();render();},'work-filter-button'+(scope===k?' selected':'')));el.append(scopes);
-  const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const n=id==='deposit'?handoff?.newDeposit:id==='order'?handoff?.newOrder:id==='tasks'?handoff?.newDesign:0;const b=btn('',()=>{if(n&&view!==id)void openHandoff(id==='tasks'?'design':id);else toggle(id);},'work-tile '+id+(view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));if(n){const fresh=node('small','+'+n+' mới','handoff-new');b.append(fresh);}tiles.append(b);}el.append(tiles);
+  for(const [k,l] of [['mine','Của tôi'],['all','Tất cả']])scopes.append(btn(l,()=>{if(data.flow?.mode==='deposit'&&data.flow.id&&k!==(data.flow.all?'all':'mine')){onError('Hoàn tất hoặc bỏ lượt kiểm tra cọc trước khi đổi phạm vi.');return;}scope=k;savePref();render();},'work-filter-button'+(scope===k?' selected':'')));el.append(scopes);
+  const tiles=node('div',undefined,'work-grid');for(const [id,label,items] of groups){const n=id==='deposit'?handoff?.newDeposit:id==='order'?handoff?.newOrder:id==='tasks'?handoff?.newDesign:0;const b=btn('',()=>{const next=groupMode(id);if(next&&!chooseMode(next))return;if(n&&view!==id)void openHandoff(id==='tasks'?'design':id);else toggle(id);},'work-tile '+id+((groupMode(id)&&mode===groupMode(id))||view===id?' selected':''));b.append(node('strong',String(items.length)),node('span',label));if(n){const fresh=node('small','+'+n+' mới','handoff-new');b.append(fresh);}tiles.append(b);}el.append(tiles);
   const flow=data.flow?.mode==='order'?data.flow:null;
+  const checking=data.flow?.mode==='deposit'&&data.flow.id?data.flow:null;
   const matching=!!flow?.id&&key===flow.key;
   const quick=node('section',undefined,'quick-current conversation-current');
   const heading=node('div',undefined,'quick-heading');
@@ -89,11 +95,24 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   el.prepend(quick);
   menu.render(quick,currentRows,currentContext(),busy);
   if(design){const switcher=node('div',undefined,'work-filter work-mode');
-   for(const [k,l] of [['design','Thiết kế'],['order','Lên đơn hàng']])switcher.append(btn(l,()=>{if(flow?.id&&k==='design'){onError('Hoàn tất hoặc bỏ qua đơn đang xử lý trước.');return;}mode=k;savePref();render();},'work-filter-button mode-'+k+(mode===k?' selected':'')));el.append(switcher);}
-  const box=node('div',undefined,'work-next fixed-action '+(mode==='design'&&design?'action-design':flow?.id?'action-order action-active':'action-order'));
-  if(mode==='design'&&design){
-   const next=nextDesign(rows,key);box.append(node('small','TASK TIẾP THEO'),node('strong',next?.name||'Không còn task khác','work-name'));
-   const b=btn('Mở task tiếp theo →',()=>action({type:'NEXT_TASK'}),'primary');b.disabled=busy||!next;box.append(b,node('small','Ưu tiên task mới, rồi lần mở lâu nhất.'));
+   for(const [k,l] of [['design','Thiết kế'],['order','Lên đơn hàng']])switcher.append(btn(l,()=>{if(chooseMode(k))render();},'work-filter-button mode-'+k+(mode===k?' selected':'')));el.append(switcher);}
+  const box=node('div',undefined,'work-next fixed-action '+(flow?.id?'action-order action-active':mode==='deposit'?'action-deposit':mode==='design'&&design?'action-design':'action-order'));
+  if(mode==='deposit'&&!flow?.id){
+   const all=scope==='all',p=depositProgress(rows,data.user.uid,all,data.depositChecks);
+   box.append(node('small',checking?'ĐANG KIỂM TRA CỌC':'CHỜ KIỂM TRA CỌC'),node('strong',checking?.name||p.next?.name||(p.total?'Đã kiểm tra hết lượt này':'Không có task đợi cọc'),'work-name'));
+   if(checking){
+    const tools=node('div',undefined,'deposit-tools');
+    if(key===checking.key){
+     tools.append(btn('Chưa cọc · Tiếp →',()=>action({type:'CHECK_DEPOSIT',id:checking.id,key:checking.key,received:false}),'primary'),btn('Đã cọc',()=>action({type:'CHECK_DEPOSIT',id:checking.id,key:checking.key,received:true,status:'WAITING_ORDER'}),'deposit-paid'));
+    }else tools.append(btn('Mở lại hội thoại',()=>action({type:'NEXT_DEPOSIT',scope}),'primary'));
+    tools.append(btn('Bỏ lượt',()=>action({type:'CANCEL_DEPOSIT',id:checking.id}),'work-filter-button'));box.append(tools);
+   }else{
+    const b=btn(p.next?'Kiểm tra cọc tiếp theo →':'Bắt đầu lượt kiểm tra mới',()=>action({type:p.next?'NEXT_DEPOSIT':'RESET_DEPOSIT',scope}),'primary');b.disabled=busy||!p.total;box.append(b);
+   }
+   box.append(node('small',p.checked+'/'+p.total+' đã kiểm tra trong lượt này'));
+  }else if(mode==='design'&&design){
+   const next=nextDesign(selected,key);box.append(node('small','TASK TIẾP THEO'),node('strong',next?.name||'Không còn task khác','work-name'));
+   const b=btn('Mở task tiếp theo →',()=>action({type:'NEXT_TASK',scope}),'primary');b.disabled=busy||!next;box.append(b,node('small','Ưu tiên task mới, rồi lần mở lâu nhất.'));
   }else{
    const all=scope==='all',next=nextOrder(rows,data.user.uid,{all,skip:flow?.all===all?flow.skip||[]:[]});
    if(flow?.id){
@@ -103,7 +122,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
     if(!matching){box.append(btn('Mở lại hội thoại',()=>action({type:'OPEN_TASK',id:flow.id,expectedStatus:flow.expectedStatus||'WAITING_ORDER',purpose:'order'}),'primary'));box.append(node('small','Chỉ xác nhận mã tại đúng hội thoại.'));}
    }else{
     box.append(node('small','ĐƠN HÀNG TIẾP THEO'),node('strong',next?.name||'Không còn đơn trong vòng xử lý','work-name'));
-    const b=btn(flow?.started?'Lên đơn hàng tiếp theo →':'Lên đơn hàng →',()=>action({type:'NEXT_ORDER',scope:all?'all':'mine'}),'primary');b.disabled=busy||!next;box.append(b,node('small',all?'Đơn của tất cả nhân viên':'Chỉ đơn do tôi tạo'));
+    const b=btn(flow?.started?'Lên đơn hàng tiếp theo →':'Mở task lên đơn tiếp theo →',()=>action({type:'NEXT_ORDER',scope:all?'all':'mine'}),'primary');b.disabled=busy||!next;box.append(b,node('small',all?'Đơn của tất cả nhân viên':'Chỉ đơn do tôi tạo'));
     if(flow?.skip?.length)box.append(btn('Xem lại đơn đã bỏ qua',()=>action({type:'RESET_ORDER',scope:all?'all':'mine'})));
    }
   }
@@ -148,7 +167,7 @@ export function mountWorkspace(el,{getContext,onError,onChanged,side=null,onHand
   }
   pane.append(node('small','Cũ nhất trước · Cache 60 giây','muted'));
  }
- async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;menu.close();conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';}render();return true;}catch(e){if(n===request){onError(e.message);}return false;}}
+ async function reload(force=false){const n=++request;try{const r=await send({type:'WORK',tabId:getContext()?.tabId,refresh:force});if(n!==request)return;data=r;if(account!==r.user?.uid){account=r.user?.uid;menu.close();conversationKey=null;const pref=account?(await chrome.storage.local.get(prefKey()))[prefKey()]:null;if(n!==request)return;scope=pref?.scope||(canDesign(r.user?.role)?'all':'mine');mode=pref?.mode||(canDesign(r.user?.role)?'design':'order');view='';}if(r.flow?.mode==='order'&&r.flow.id){mode='order';}else if(r.flow?.mode==='deposit'&&r.flow.id){mode='deposit';scope=r.flow.all?'all':'mine';}if(mode==='design'&&!canDesign(r.user?.role))mode='order';render();return true;}catch(e){if(n===request){onError(e.message);}return false;}}
  function clear(){request++;handoff=null;data=null;account=null;view='';conversationKey=null;menu.close();render();}
  return {reload,clear,contextChanged:render,refreshOpenHistory,openHandoff,closeMenu:menu.close,setHandoff(value){handoff=value;if(data?.user)render();}};
 }

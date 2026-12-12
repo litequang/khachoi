@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import * as conversation from '../src/lib/conversation.mjs';
 import * as workQueue from '../src/lib/workQueue.mjs';
+import * as depositQueue from './depositQueue.mjs';
 
 const url = 'https://tui-giay-banh-mi-ha-noi.mysapo.net/admin/apps/social-channel/social/all?conversationId=A';
 const c = conversation.parseConversation(url);
@@ -13,7 +14,7 @@ const source = (await readFile(new URL('./worker.js', import.meta.url), 'utf8'))
 
 function fixture(shared = {}) {
   const state = Object.assign({ time: 1000, auth: { currentUser: { uid: 'sale' }, authStateReady: async () => {} }, storage: {}, reads: [], writes: [], updates: [], navigations: [], tabUrl: url, failCache: false, role: 'SALE', active: true, ready: true }, shared);
-  state.claims ||= {};
+  state.claims ||= {};state.depositLocal ||= {};
   let listener;
   const sender = { id: 'ext', url, frameId: 0, tab: { id: 1 } };
   const storage = {
@@ -22,7 +23,7 @@ function fixture(shared = {}) {
     async remove(keys) { for (const key of keys) delete state.storage[key]; }
   };
   vm.runInNewContext(source, {
-    ...conversation, ...workQueue, URL, crypto:webcrypto, env: {}, Date: class extends Date { static now() { return state.time; } },
+    ...conversation, ...workQueue, ...depositQueue, URL, crypto:webcrypto, env: {}, Date: class extends Date { static now() { return state.time; } },
     initializeApp: () => ({}), initializeAuth: () => state.auth, indexedDBLocalPersistence: {}, getFirestore: () => ({}),
     doc: (_, collection, id) => ({ collection, id }), collection: (_, name) => name,
     where: (...args) => ({ type: 'where', args }), orderBy: (...args) => ({ type: 'order', args }),
@@ -61,7 +62,7 @@ function fixture(shared = {}) {
     async signOut() { state.auth.currentUser = null; },
     chrome: {
       runtime: { id: 'ext', getURL: path => 'chrome-extension://ext/' + path, onMessage: { addListener: fn => { listener = fn; } } },
-      storage: { session: storage, local: { set: async () => {} } },
+      storage: { session: storage, local: { get:async key=>({[key]:state.depositLocal[key]}),set:async value=>Object.assign(state.depositLocal,value) } },
       tabs: { get: async id => ({ id, url: state.tabUrl }), query: async () => [{ id: 1, url: state.tabUrl }], create: async ({ url }) => { state.navigations.push(url); return {id:2}; }, update: async (_, { url }) => { state.navigations.push(url); state.tabUrl = url; } }
     }
   });
@@ -484,4 +485,25 @@ test('SALE direct support requires explicit all scope and keeps task/key/lease v
   assert.equal((await f.send({type:'FINISH_ORDER',id:'support',key:c.conversationKey,code:'SO-DIRECT-OTHER'})).changed,true);
   assert.equal(f.state.rows[0].createdByUid,'other');assert.equal(f.state.rows[0].linkClickCount,2);
  }
+});
+
+test('deposit checks advance without task writes and do not cycle before reset',async()=>{
+ const rows=['a','b'].map((id,i)=>({id,url,name:id,status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:i+1}));
+ const f=fixture({rows});
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'mine'})).opened,true);
+ assert.equal((await f.send({type:'WORK'})).flow.id,'a');
+ assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'a',key:'wrong',received:false})).ok,false);
+ assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'a',key:c.conversationKey,received:false})).opened,true);
+ assert.equal((await f.send({type:'WORK'})).flow.id,'b');
+ assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'b',key:c.conversationKey,received:false})).empty,true);
+ assert.equal(f.state.updates.length,0);assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'mine'})).empty,true);
+ assert.equal((await f.send({type:'RESET_DEPOSIT',scope:'mine'})).reset,true);
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'mine'})).opened,true);
+});
+test('deposit confirmation changes only the selected task to WAITING_ORDER',async()=>{
+ const f=fixture({rows:[{id:'a',url,name:'a',status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:1},{id:'b',url,name:'b',status:'WAITING_DEPOSIT',createdByUid:'other',saleWaitingAt:2}]});
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'mine'})).opened,true);
+ assert.equal((await f.send({type:'NEXT_ORDER',scope:'mine'})).ok,false);
+ assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'a',key:c.conversationKey,received:true})).changed,true);
+ assert.equal(f.state.rows[0].status,'WAITING_ORDER');assert.equal(f.state.rows[1].status,'WAITING_DEPOSIT');
 });
