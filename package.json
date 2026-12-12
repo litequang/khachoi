@@ -13,7 +13,7 @@
     "test:extension": "node --test extension/*.test.mjs",
     "test:rules": "node --test tests/firebase.test.mjs",
     "test:smoke": "node --test tests/browser.test.mjs",
-    "test:realtime": "node --test tests/realtime.browser.test.mjs tests/webSession.browser.test.mjs"
+    "test:realtime": "node --test tests/realtime.browser.test.mjs tests/webSession.browser.test.mjs tests/deposit.browser.test.mjs"
   },
   "dependencies": {
     "@firebase/auth": "1.13.6",

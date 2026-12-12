@@ -2,6 +2,13 @@
 
 **Bắt đầu cho AI/Codex:** [bàn giao hiện tại](../docs/HANDOVER.md) · [file map](../docs/FILE_MAP.md) · [release checklist](../docs/RELEASE_CHECKLIST.md) · [hướng dẫn cài đặt nhân viên](../docs/INSTALL_EXTENSION.md). Các phần cũ bên dưới là lịch sử, không dùng bản cũ để ghi đè hành vi mới.
 
+## Bản 1.6.3 – kiểm tra cọc theo lượt (12/12/2026)
+- Tiếp tục commit `d57e780` trên `feat/extension-deposit-queue`. Chọn Task/Đợi cọc/Đợi lên đơn đổi nút chính; giữ quyền hàng đợi thiết kế, khung 320×520, ID/public key và phiên web 1.6.2.
+- Chưa cọc ghi local theo UID/lần chờ rồi mở task tiếp theo; hết lượt dừng và cho bắt đầu lượt mới. Đã cọc cần xác nhận, dùng transaction chuyển đúng task sang WAITING_ORDER. Tiến độ theo danh sách còn đợi cọc trong phạm vi; dấu mine/all được giữ khi đóng mở bảng hoặc đổi tài khoản rồi quay lại.
+- Sửa chọn trùng nhiều tab/reset khi tab khác đang kiểm tra, flow sót ở shop cũ, đồng bộ dấu kiểm tra qua Chrome Storage, tile có badge ép sai phạm vi, nút Task của SALE giữ nhầm nút lên đơn và phản hồi/thao tác cũ sau đổi phiên (kể cả đăng nhập lại cùng UID). Không đổi schema/Rules/Indexes/Hosting, lease lên đơn 5 phút, TTL 60s hoặc thêm Firestore listener/polling.
+- PC: npm ci (audit 0), **90/90 extension, 20/20 Rules emulator, 25/25 browser smoke, 3/3 browser/emulator realtime**, lint và hai build đạt. Bài mới chạy Chrome MV3 thật với Firebase emulator, thử hai scope/tab/shop, reload, hủy/xác nhận, hết lượt/reset và UID isolation; ảnh bảng cọc đã kiểm tra 320×520. Chưa nghiệm thu Chrome/Edge cá nhân, Sapo/tài khoản production, nhiều máy hoặc quota production; không ghi dữ liệu thật.
+- ZIP production dùng `.env` hiện hữu project `khachoi`: `releases/KhachOi-Extension-v1.6.3.zip`, **251078 bytes**, 6 file, manifest ở gốc, CRC và bytes khớp build. ID `mbeejbkbfeielheinnojjiniilgkoifa`. SHA256 **C6B3B9668EEA8EB34D04FD4D600B45C4D254D515FD31AE2DC346FDEC50CE32D5**. Bản unpacked tại `releases/KhachOi-Extension-v1.6.3`. Chưa merge main/deploy Firebase. Xem [bàn giao](../docs/HANDOVER.md) để có log và giới hạn kiểm thử.
+
 ## Bản 1.6.2 – dùng tài khoản đang đăng nhập trên web Khách Ơi
 - Trong popup khi chưa đăng nhập, bấm **Dùng tài khoản trên web Khách Ơi**. Tiện ích mở trang kết nối cùng nguồn web đang mở (`khachoi.web.app` hoặc `khachoi.firebaseapp.com`); kiểm tra tài khoản rồi bấm **Dùng tài khoản này**. Nếu chưa có phiên web, đăng nhập web ở tab khác rồi quay lại. Không nhập lại mật khẩu trong extension. Đăng nhập bằng mật khẩu cũ vẫn dùng được.
 - Đây là kết nối phiên một lần và Firebase tự giữ/gia hạn phiên extension. Đăng xuất web không tự đăng xuất extension; đổi tài khoản web không âm thầm đổi tài khoản đang xử lý task. Muốn kết nối tài khoản khác: đăng xuất extension rồi bấm kết nối lại.
@@ -254,8 +261,3 @@ Replace shared quick actions with task rows (icon/name/status) and a viewport-cl
 
 ## 1.6.1 — Active conversation and history separation
 Compact customer list shows only DESIGNING, WAITING_DEPOSIT and WAITING_ORDER. Both footer views lazily load the same 20-row terminal history pages; Danh sách Task includes active and completed sections, Lịch sử only completed. Sapo code displayed from existing documents. Reuse loaded pages until mutation, explicit refresh or conversation/account change; ignore stale responses. No new listener, rules or index.
-
-## 1.6.3 preview — 12/12/2026
-- Chọn Task / Đợi cọc / Đợi lên đơn đổi nút xử lý phù hợp; giữ khung hiện hành.
-- Đợi cọc: kiểm tra từng task theo scope, dấu local theo UID và lần chờ, hết lượt thì reset thủ công; xác nhận đã cọc chuyển WAITING_ORDER. Không sửa Rules/Hosting/Index.
-- Build với .env.local thực tế và npm run build:extension, không dùng config demo để cài production.

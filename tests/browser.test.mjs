@@ -366,9 +366,12 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`compact desktop ${role}: no
   await page.evaluate(()=>__root.querySelector('.work-tile.tasks').click());
   assert.equal(await page.evaluate(()=>{const p=__root.getElementById('panel').getBoundingClientRect(),s=__root.getElementById('work-side'),r=s.getBoundingClientRect(),l=s.querySelector('.work-list');return !s.hidden&&r.right<p.left&&l.scrollHeight>l.clientHeight;}),true);
   await check('left list');
+  assert.equal(await page.evaluate(()=>__root.querySelector('.fixed-action .primary').textContent),'Mở task tiếp theo →');
+  if(role==='SALE')assert.equal(await page.evaluate(()=>__root.querySelector('.fixed-action .primary').disabled),true);
+  await page.evaluate(()=>__root.querySelector('.work-tile.order').click());
   const openHeld=async()=>{await page.waitForFunction(()=>__flow?.id&&__root.querySelector('.action-active')&&__root.querySelector('.conversation-state[data-task-id="'+__flow.id+'"]'));await page.evaluate(()=>{const b=__root.querySelector('.conversation-state[data-task-id="'+__flow.id+'"]');b.scrollIntoView({block:'nearest'});b.click();});};
   const select=state=>page.evaluate(state=>__root.querySelector('.conversation-menu-item[data-state="'+state+'"]').click(),state);
-  await click('Lên đơn hàng →');
+  await click('Mở task lên đơn tiếp theo →');
   await openHeld();await select('SAPO_ORDERED');
   await check('order menu');
   assert.equal(await page.evaluate(()=>getComputedStyle(__root.querySelector('.conversation-menu-save')).backgroundColor),'rgb(21, 128, 61)');
@@ -391,7 +394,7 @@ for(const role of ['SALE','DESIGNER','ADMIN']) test(`compact desktop ${role}: no
   await page.waitForFunction(()=>!__flow?.id&&!__root.querySelector('.action-active'));
   assert.equal(await page.evaluate(()=>__rows.find(t=>t.id==='t2').status),'WAITING_ORDER');
   await check('skipped');
-  await click('Lên đơn hàng tiếp theo →');
+  await click('Mở task lên đơn tiếp theo →');
   await openHeld();
   page.once('dialog',d=>d.accept());await select('NO_ORDER');
   await page.waitForFunction(()=>__messages.some(m=>m.type==='REJECT_ORDER')&&!__root.querySelector('.action-active'));

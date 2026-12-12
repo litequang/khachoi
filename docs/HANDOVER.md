@@ -1,4 +1,36 @@
-# Bàn giao dự án Khách Ơi — 09/12/2026
+# Bàn giao dự án Khách Ơi — 12/12/2026
+
+## Phát hành extension 1.6.3 — Deposit Queue
+
+- Tiếp tục từ `d57e7807ef1a96c623be72907248d6f3d13c749f` trên `feat/extension-deposit-queue`, đã fetch và giữ nguyên các file ngoài Git/ZIP cũ trên PC. Không merge main, không deploy Hosting/Rules/Indexes, không tác động In Ơi hoặc dữ liệu production.
+- Ba tile chọn đúng nút chính. Task giữ quyền cũ: SALE xem danh sách nhưng nút hàng đợi thiết kế bị vô hiệu hóa; DESIGNER/ADMIN được mở. Nhãn lên đơn thống nhất “Mở task lên đơn tiếp theo”. Chọn tile khi có badge mới không ép phạm vi Tất cả về Của tôi.
+- Đợi cọc ưu tiên chưa kiểm tra, rồi lần kiểm tra lâu nhất; dấu `depositReview.v1:<UID>` trong Chrome local storage, gắn ID/lần chờ. Chưa cọc chỉ ghi local, giữ WAITING_DEPOSIT, đi tiếp; hết lượt hiển thị trạng thái kết thúc, bắt đầu lại bằng nút riêng. Tiến độ tính trên các task hiện còn WAITING_DEPOSIT của phạm vi đã chọn. Đã cọc có hộp xác nhận và transaction chuyển đúng task sang WAITING_ORDER, tôn trọng lease lên đơn hiện hành.
+- Đã sửa: thiếu xác nhận Đã cọc; nhiều tab có thể chọn trùng task hoặc reset lượt của tab khác; đổi shop để lại flow cũ; dấu kiểm tra không cập nhật tab/popup khác; thao tác/phản hồi cũ sau đổi tài khoản; đăng xuất rồi đăng nhập lại cùng UID trong lúc mở tab có thể khôi phục flow phiên cũ. Tab đã đóng được bỏ khỏi danh sách lượt đang mở. Không thêm Firestore listener/polling; cập nhật tiến độ qua sự kiện Chrome Storage, cache queue vẫn 60s và giữ chỗ lên đơn vẫn 5 phút.
+
+### Kiểm thử thực tế trên PC
+
+Windows, Node 22.22.2, Java 21.0.13.1 (chỉ đặt PATH trong tiến trình kiểm thử), Firebase CLI 15.28.1, Chromium Playwright. `npm ci` đạt, audit 0 vulnerabilities. `.env` hiện hữu cung cấp cấu hình production `khachoi`; không in/commit giá trị credential. Bản emulator dùng bản sao extension trong thư mục tạm và project `demo-khachoi-review`, không thay config build production.
+
+| Kiểm tra | Kết quả |
+|---|---|
+| npm run test:extension | PASS 90/90, 0 skip |
+| npm run lint | PASS |
+| npm run build | PASS; cảnh báo chunk web >500 kB có sẵn |
+| npm run build:extension | PASS, production khachoi |
+| test:rules qua Auth + Firestore emulator | PASS 20/20, 0 skip |
+| npm run test:smoke | PASS 25/25, 0 skip |
+| npm run test:realtime qua emulator | PASS 3/3, 0 skip |
+
+Browser smoke gồm 5 shop × 3 role, menu/lease/đổi hội thoại/lịch sử và hình học. Tích hợp gồm 1 SALE + 2 DESIGNER, web-session bridge cho 3 role và bài Deposit Queue mới: phạm vi mine/all, tab chọn task khác nhau, reload/đóng mở bảng, đổi hội thoại, đổi shop, hủy/xác nhận Đã cọc, hết lượt/reset và đổi tài khoản. Đã xem ảnh `releases/v1.6.3-screenshots/deposit-active.png`: bảng 320×520, không cuộn workspace và các nút nằm trong bảng. Log các lệnh ở `releases/v1.6.3-*.log` (local, không commit).
+
+### Artifact và phần chưa nghiệm thu
+
+- ZIP production: `E:\CODE\khachoi\releases\KhachOi-Extension-v1.6.3.zip`, **251078 bytes**, 6 file; manifest 1.6.3 ngay gốc. CRC ZIP và từng byte đối chiếu với extension-dist đều PASS. Thư mục giải nén: `releases/KhachOi-Extension-v1.6.3`.
+- SHA256: `C6B3B9668EEA8EB34D04FD4D600B45C4D254D515FD31AE2DC346FDEC50CE32D5`; file `.zip.sha256` đi kèm. Public manifest key không đổi so với main 1.6.2, ID **mbeejbkbfeielheinnojjiniilgkoifa**; external login allowlist và cấu hình Firebase đã đối chiếu.
+- Đã load chính thư mục giải nén ZIP bằng profile Chromium riêng, chặn mạng ngoài: version/ID đúng, nút kết nối phiên web xuất hiện, 0 page errors.
+- Chưa thử trên Chrome/Edge cá nhân, hội thoại Sapo thật, tài khoản production thật hoặc nhiều máy nhân viên; không thực hiện thao tác ghi production. Chưa đo Usage/quota production hoặc reconnect trên mạng thực. Kết quả emulator không thay cho các bước nghiệm thu này. Workflow hiện không tự chạy trên nhánh deposit và nhãn artifact cũ vẫn là việc CI riêng; kết quả trên là kiểm thử/build trên PC.
+
+Các phần dưới giữ snapshot 1.6.2 và lịch sử nghiệp vụ làm ngữ cảnh; trạng thái 1.6.3 ở trên được ưu tiên.
 
 ## 1. Điểm bắt đầu và tình trạng
 
@@ -62,6 +94,3 @@ P2: sửa nhãn artifact workflow hiện vẫn là v1.6.1 dù manifest 1.6.2; d�
 Đọc AGENTS.md → FILE_MAP → source liên quan → RELEASE_CHECKLIST. Tạo nhánh mới từ main mới nhất. Trước sửa báo phạm vi và rủi ro; không trộn sửa UI, quota và auth một lần. Khi xong ghi test thực tế, commit, file thay đổi, vấn đề còn lại; merge/deploy chỉ sau duyệt. Mọi kết quả production cần tách với emulator và CI. Không lưu dữ liệu khách thật vào fixture.
 
 Xem [hướng dẫn cài đặt](INSTALL_EXTENSION.md), [lịch sử phiên bản chi tiết](../extension/README.md).
-
-## Preview 1.6.3 — hàng đợi kiểm tra cọc
-Nhánh riêng feat/extension-deposit-queue từ main 1.6.2. Tile chọn chế độ tương ứng; Đợi cọc mở đúng hội thoại, Chưa cọc ghi dấu kiểm tra local theo UID/đợt và đi tiếp, Đã cọc xác nhận chuyển WAITING_ORDER qua transaction hiện hành. Không thêm schema/rules/index/polling. Không thay đổi đăng nhập, ID, cấu hình Firebase. Cần chạy toàn bộ test:extension, lint, build và kiểm thử emulator trước phát hành; CI thiếu production config ở baseline. Chưa deploy.

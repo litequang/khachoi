@@ -1,4 +1,4 @@
-# Bản đồ mã nguồn — baseline V1.6.2
+# Bản đồ mã nguồn — V1.6.3
 
 | Vị trí | Trách nhiệm |
 |---|---|
@@ -7,6 +7,7 @@
 | extension/content.js | Nút nổi, Shadow DOM, SPA URL, vị trí, hội thoại, cache badge, history |
 | extension/popup.html, popup.js | Đăng nhập/password/web session, settings, workspace, diagnostics |
 | extension/workspace.js | Tổng công việc, scope/mode, queue, bảng phụ, action và lease |
+| extension/depositQueue.mjs | Ưu tiên kiểm tra cọc, dấu local theo lần chờ và phạm vi, tiến độ/reset |
 | extension/conversationMenu.js | Portal dropdown, ngoài/Esc, focus, mã Sapo, viewport |
 | extension/conversationStatus.mjs | Status hiển thị, quyền UI, stale selection, vị trí menu |
 | extension/conversationLists.mjs | Active/terminal, hợp nhất history, tải lần đầu theo nhu cầu |
@@ -33,6 +34,7 @@
 | tests/browser.test.mjs | Chromium smoke/geometry/workflows |
 | tests/realtime.browser.test.mjs | Multi-role MV3 realtime emulator |
 | tests/webSession.browser.test.mjs | Web session bridge + actual emulators |
+| tests/deposit.browser.test.mjs | Chrome MV3 + emulator: hàng đợi cọc, scope/tab/shop/UID, xác nhận và 320×520 |
 | .github/workflows/build-extension.yml | CI smoke/prod-config gate, artifact |
 | extension/README.md | Release/deploy history and verified PC evidence |
 

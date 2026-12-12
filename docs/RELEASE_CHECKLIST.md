@@ -47,3 +47,13 @@ Nếu chỉ UI extension: không deploy Hosting/Rules/Indexes. Nếu web bridge 
 
 ## 6. Bàn giao
 Commit, branch, version, diff, checklist thực tế, CI URL, ZIP path/hash, môi trường, deployment (nếu có), rủi ro, next action. Cập nhật HANDOVER và lịch sử extension/README.md. Không khẳng định test máy thật nếu chỉ emulator.
+
+## 7. Deposit Queue 1.6.3 — đã chạy PC ngày 12/12/2026
+- [x] npm ci, extension 90/90, lint, build web và extension production khachoi.
+- [x] Rules 20/20; browser smoke 25/25; test:realtime 3/3 (gồm tests/deposit.browser.test.mjs), tất cả ghi dữ liệu trên emulator demo.
+- [x] Scope mine/all, ưu tiên chưa kiểm tra/lâu nhất, hết lượt/reset; không ghi task khi Chưa cọc.
+- [x] Hủy/xác nhận Đã cọc, transaction đúng task/key/UID/lần chờ, chặn lease lên đơn.
+- [x] Tab khác chọn task khác, không reset khi còn lượt ở tab khác, tab đóng không giữ lượt; đổi shop chuyển flow sang tab đích.
+- [x] Reload/đóng mở bảng, đổi hội thoại/tài khoản, đăng nhập lại cùng UID lúc điều hướng; local history không rò UID.
+- [x] ZIP CRC, 6 file khớp từng byte build, manifest 1.6.3 ở gốc, key/ID không đổi, SHA256 trong HANDOVER.
+- [ ] Nghiệm thu Chrome/Edge cá nhân/Sapo thật và nhiều máy; đo quota production. Không ghi thử production trong đợt này.

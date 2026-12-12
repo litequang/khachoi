@@ -63,7 +63,7 @@ function fixture(shared = {}) {
     chrome: {
       runtime: { id: 'ext', getURL: path => 'chrome-extension://ext/' + path, onMessage: { addListener: fn => { listener = fn; } } },
       storage: { session: storage, local: { get:async key=>({[key]:state.depositLocal[key]}),set:async value=>Object.assign(state.depositLocal,value) } },
-      tabs: { get: async id => ({ id, url: state.tabUrl }), query: async () => [{ id: 1, url: state.tabUrl }], create: async ({ url }) => { state.navigations.push(url); return {id:2}; }, update: async (_, { url }) => { state.navigations.push(url); state.tabUrl = url; } }
+      tabs: { get: async id => {if(state.closedTabs?.includes(id))throw Error('Tab closed');return { id, url: state.tabUrls?.[id]||state.tabUrl };}, query: async () => [{ id: 1, url: state.tabUrl }], create: async ({ url }) => { state.navigations.push(url);if(state.onCreateTab)await state.onCreateTab();return {id:2}; }, update: async (id, { url }) => { state.navigations.push(url); state.tabUrl = url;if(state.tabUrls)state.tabUrls[id]=url; } }
     }
   });
   const send = (message, from = sender) => new Promise(resolve => listener(message, from, resolve));
@@ -506,4 +506,77 @@ test('deposit confirmation changes only the selected task to WAITING_ORDER',asyn
  assert.equal((await f.send({type:'NEXT_ORDER',scope:'mine'})).ok,false);
  assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'a',key:c.conversationKey,received:true})).changed,true);
  assert.equal(f.state.rows[0].status,'WAITING_ORDER');assert.equal(f.state.rows[1].status,'WAITING_DEPOSIT');
+});
+
+test('deposit tabs select distinct tasks, reject reset while another tab is active and release closed tabs',async()=>{
+ const rows=['a','b'].map((id,i)=>({id,url,name:id,status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:i+1}));
+ const f=fixture({rows});
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'all',tabId:1},f.popup)).opened,true);
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'all',tabId:3},f.popup)).opened,true);
+ assert.equal(f.state.storage['quickTask:flow:sale:1'].id,'a');
+ assert.equal(f.state.storage['quickTask:flow:sale:3'].id,'b');
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'all',tabId:4},f.popup)).reserved,true);
+ assert.equal((await f.send({type:'RESET_DEPOSIT',scope:'all',tabId:4},f.popup)).ok,false);
+ f.state.closedTabs=[1];
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'all',tabId:4},f.popup)).opened,true);
+ assert.equal(f.state.storage['quickTask:flow:sale:1'],undefined);
+ assert.equal(f.state.storage['quickTask:flow:sale:4'].id,'a');
+ assert.equal(f.state.updates.length,0);
+});
+
+test('deposit cross-shop navigation transfers flow and never confirms a different shop with the same conversation ID',async()=>{
+ const other=url.replace('tui-giay-banh-mi-ha-noi.mysapo.net','another-shop.mysapo.net');
+ const f=fixture({tabUrls:{1:url},rows:[{id:'a',url:other,status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:1}]});
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'mine'})).opened,true);
+ assert.equal(f.state.storage['quickTask:flow:sale:1'].id,null);
+ assert.equal(f.state.storage['quickTask:flow:sale:2'].id,'a');
+ const key=conversation.parseConversation(other).conversationKey;
+ assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'a',key,received:true})).ok,false);
+ f.state.tabUrls[2]=other;
+ assert.equal((await f.send({type:'CHECK_DEPOSIT',tabId:2,id:'a',key,received:true},f.popup)).changed,true);
+});
+
+test('deposit history persists across worker restart and logout, isolated by UID with no extra queue queries',async()=>{
+ const rows=[{id:'a',url,status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:1}];
+ const f=fixture({rows});
+ await f.send({type:'NEXT_DEPOSIT',scope:'all'});
+ const restarted=fixture(f.state);
+ assert.equal((await restarted.send({type:'WORK'})).flow.id,'a');
+ assert.equal((await restarted.send({type:'CHECK_DEPOSIT',id:'a',key:c.conversationKey,received:false})).empty,true);
+ const queries=restarted.state.reads.filter(r=>r.clauses).length;
+ await restarted.send({type:'WORK'});
+ assert.equal(restarted.state.reads.filter(r=>r.clauses).length,queries);
+ await restarted.send({type:'LOGOUT'},restarted.popup);
+ await restarted.send({type:'LOGIN',username:'other',password:'ok'},restarted.popup);
+ assert.equal((await restarted.send({type:'WORK'})).depositChecks.length,0);
+ assert.equal((await restarted.send({type:'NEXT_DEPOSIT',scope:'all',uid:'sale'})).ok,false);
+ await restarted.send({type:'LOGOUT'},restarted.popup);
+ await restarted.send({type:'LOGIN',username:'sale',password:'ok'},restarted.popup);
+ assert.equal((await restarted.send({type:'NEXT_DEPOSIT',scope:'all'})).empty,true);
+});
+
+test('deposit revalidates waiting revision, conversation, account and order lease before writing',async()=>{
+ for(const change of ['waiting','conversation','account','lease']){
+  const f=fixture({rows:[{id:'a',url,status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:1}]});
+  await f.send({type:'NEXT_DEPOSIT',scope:'mine'});
+  f.state.onTxGet=async()=>{
+   if(change==='waiting')f.state.rows[0].saleWaitingAt=2;
+   if(change==='conversation')f.state.tabUrl=url.replace('conversationId=A','conversationId=B');
+   if(change==='account')f.state.auth.currentUser={uid:'other'};
+   if(change==='lease')f.state.claims.a={uid:'other',token:'held',expiresAt:999999};
+  };
+  assert.equal((await f.send({type:'CHECK_DEPOSIT',id:'a',key:c.conversationKey,received:true})).ok,false,change);
+  assert.equal(f.state.updates.length,0,change);
+ }
+});
+
+test('logging back into the same UID during cross-shop navigation cannot revive an old deposit flow',async()=>{
+ const f=fixture({rows:[{id:'a',url:url.replace('tui-giay-banh-mi-ha-noi','other-shop'),status:'WAITING_DEPOSIT',createdByUid:'sale',saleWaitingAt:1}]});
+ f.state.onCreateTab=async()=>{
+  await f.send({type:'LOGOUT'},f.popup);
+  await f.send({type:'LOGIN',username:'sale',password:'ok'},f.popup);
+ };
+ assert.equal((await f.send({type:'NEXT_DEPOSIT',scope:'mine'})).ok,false);
+ assert.equal(f.state.storage['quickTask:flow:sale:2'],undefined);
+ assert.deepEqual(f.state.navigations,['about:blank']);
 });

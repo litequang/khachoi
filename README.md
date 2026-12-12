@@ -51,7 +51,7 @@ Xem [hướng dẫn build, cài và kiểm thử extension](extension/README.md)
 ## Bàn giao và phát triển tiếp
 
 - [AGENTS.md — quy tắc cho Codex/AI](AGENTS.md)
-- [Bàn giao V1.6.2 — trạng thái, nghiệp vụ, kiến trúc và việc còn lại](docs/HANDOVER.md)
+- [Bàn giao V1.6.3 — Deposit Queue, kiểm thử và ZIP production](docs/HANDOVER.md)
 - [Bản đồ file](docs/FILE_MAP.md)
 - [Checklist kiểm thử, build, triển khai](docs/RELEASE_CHECKLIST.md)
 - [Hướng dẫn cài đặt cho nhân viên](docs/INSTALL_EXTENSION.md) · [Ảnh minh họa SVG](docs/install-v1.6.2.svg)
